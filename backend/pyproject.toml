@@ -1,0 +1,15 @@
+[tool.poetry]
+name = "scilens-api"
+version = "0.1.0"
+description = "API FastAPI du MVP SciLens"
+authors = ["SciLens"]
+package-mode = false
+
+[tool.poetry.dependencies]
+python = ">=3.11,<4.0"
+fastapi = "0.165.0"
+uvicorn = { version = "0.55.0", extras = ["standard"] }
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"
