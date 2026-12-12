@@ -1,50 +1,67 @@
-<<<<<<< HEAD
-# SciLens MVP
+# SciLens MVP\n\nPrototype francophone de recherche scientifique. Il interroge OpenAlex et affiche des publications réelles avec leur PDF en accès libre, filtrées par période. L’application ne génère aucun texte. L’historique est conservé dans le navigateur.\n\n## Architecture
 
-Prototype francophone de recherche scientifique. Il interroge OpenAlex ou Crossref, filtre les publications par domaine et années, et propose des résumés extractifs basés sur les résumés disponibles. L’historique est conservé localement dans le navigateur.
+```mermaid
+flowchart TD
+    UI[Interface web] --> T[Traefik : API Gateway et load balancer]
+    T -->|/api| G[Service Gestion : FastAPI]
+    G -->|REST : HTTPX et aiobreaker| A[Service Analyse : FastAPI]
+    G --> DB[(PostgreSQL : données des demandes)]
+```
+
+| Besoin | Solution |
+| --- | --- |
+| Point d’entrée HTTP | Traefik |
+| Découverte de services | DNS interne de Docker Compose (`analyse`, `postgres`) |
+| Répartition de charge | Traefik devant 2 instances de `gestion` |
+| Appels entre services | `httpx.AsyncClient` |
+| Résilience | `aiobreaker` et délais d’attente HTTPX |
+| Configuration | Variables injectées par Compose, lues avec `pydantic-settings` |
+
+Le service Gestion (`backend/gestion`) interroge les sources et enregistre les demandes. Le service Analyse (`backend/analyse`) filtre les publications (période, PDF, doublons) ; il n’est pas exposé à l’extérieur.
 
 ## Prérequis
 
+- Docker avec Docker Compose
 - Node.js 20+ et pnpm 11+
-- Python 3.11+
 
 ## Démarrage local
 
-À la racine du projet, installer les dépendances frontend :
+Démarrer le backend (Traefik, services et base) :
+
+```bash
+docker compose up --build -d
+```
+
+Dans un autre terminal, démarrer le frontend :
 
 ```bash
 pnpm install
-```
-
-Créer l’environnement Python et installer les dépendances backend :
-
-**Windows (PowerShell)**
-
-```powershell
-py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
-```
-
-Dans deux terminaux depuis la racine du projet, démarrer le backend :
-
-**Windows (PowerShell)**
-
-```powershell
-.\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload
-```
-
-Dans l’autre terminal, démarrer le frontend :
-
-```bash
 pnpm dev
 ```
 
-Ouvrir http://localhost:3000. Le proxy Vite transmet `/api` au backend sur le port 8000.
+Ouvrir http://localhost:3000. Le proxy Vite transmet `/api` à Traefik sur le port 8000. Le tableau de bord Traefik est sur http://localhost:8080.
 
-## Fonctionnalités et limites du prototype
+Pour changer la configuration, copier `.env.example` en `.env`.
 
-La recherche est réelle, via les API publiques OpenAlex et Crossref. La fonction de résumé est une baseline extractive qui réorganise les phrases des résumés bibliographiques ; elle n’appelle pas de modèle génératif et n’analyse pas les PDF. La synthèse multi-articles indique les titres et liens utilisés. La base managée est provisionnée pour les évolutions, mais l’historique MVP est stocké dans le navigateur.
-=======
-# scilens
-SciLens est un prototype francophone de recherche scientifique. Il explore OpenAlex et Crossref pour trouver des publications, les filtrer par domaine et période, puis générer des résumés extractifs et une synthèse multi-articles avec liens vers les sources.
->>>>>>> 9de50c05396865159c8c26bbfc4b164365f5b6a7
+## Vérifier l’architecture
+
+Répartition de charge (le champ `instance` alterne) :
+
+```bash
+curl http://localhost:8000/api/health
+```
+
+Demandes enregistrées :
+
+```bash
+docker compose exec postgres psql -U scilens -d scilens -c "SELECT * FROM demandes ORDER BY id DESC LIMIT 10"
+```
+
+Circuit breaker : arrêter l’analyse, lancer plusieurs recherches depuis l’interface (502 puis 503), puis relancer le service. Le circuit se referme après 30 secondes.
+
+```bash
+docker compose stop analyse
+docker compose start analyse
+```
+
+## Fonctionnalités et limites du prototype\n\nSeules les publications disposant d’un PDF en accès libre sont affichées ; certains éditeurs peuvent néanmoins en bloquer l’ouverture. PostgreSQL enregistre les demandes, mais l’historique affiché dans l’interface reste stocké dans le navigateur.\n
