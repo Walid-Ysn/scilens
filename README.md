@@ -106,7 +106,7 @@ Invoke-RestMethod http://localhost:8080/api/health
 ## Limites du prototype
 
 Les résumés sont extractifs et utilisent le résumé bibliographique fourni par la source ; le MVP ne lit pas les PDF. La synthèse fusionne des extraits et cite les notices utilisées. L’estimation de tendance prolonge descriptivement les occurrences annuelles de la sélection ; ce n’est pas une prédiction validée. PostgreSQL journalise les demandes, tandis que l’historique consultable reste stocké dans le navigateur.
-Ouvrir http://localhost:3000. Le proxy Vite transmet `/api` à Traefik sur le port 8000. Le tableau de bord Traefik est sur http://localhost:8080.
+Ouvrir http://localhost:3000. Le proxy Vite transmet `/api` à l’entrypoint HTTP de Traefik sur `http://localhost:8080` (port hôte 8080 vers port conteneur 80). Le tableau de bord Traefik est déplacé sur `http://localhost:8081`.
 
 Pour changer la configuration, copier `.env.example` en `.env`.
 
