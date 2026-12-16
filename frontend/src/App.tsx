@@ -1,8 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
+<<<<<<< HEAD
 import { ArrowDownUp, ArrowRight, ArrowUpRight, BookOpen, Check, CheckCircle2, Clock3, ExternalLink, FileText, Filter, History, Library, LoaderCircle, LogOut, Search, Sparkles, X } from 'lucide-react';
 import AuthGate from './AuthGate';
 import type { Article, SearchResponse, SummaryResponse } from './types';
+=======
+import { ArrowDownUp, ArrowRight, ArrowUpRight, BookOpen, CheckCircle2, Clock3, ExternalLink, FileText, History, Library, LoaderCircle, Search, Sparkles } from 'lucide-react';
+import type { Article, SearchResponse } from './types';
+>>>>>>> origin/mvp-v2
 
 type SavedSearch = { id: string; query: string; domain: string; yearMin: number; yearMax: number; count: number; savedAt: string; articles: Article[] };
 type AuthUser = { id: string; email: string };
@@ -22,18 +27,13 @@ export default function App() {
   const [domain, setDomain] = useState(DEFAULT_FILTERS.domain);
   const [yearMin, setYearMin] = useState(DEFAULT_FILTERS.yearMin);
   const [yearMax, setYearMax] = useState(DEFAULT_FILTERS.yearMax);
-  const [source, setSource] = useState(DEFAULT_FILTERS.source);
+  const source = DEFAULT_FILTERS.source;
   const [limit, setLimit] = useState(10);
   const [results, setResults] = useState<Article[]>([]);
   const [activeQuery, setActiveQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [history, setHistory] = useState<SavedSearch[]>(loadHistory);
-  const [selected, setSelected] = useState<string[]>([]);
-  const [summary, setSummary] = useState<SummaryResponse | null>(null);
-  const [summaryTitle, setSummaryTitle] = useState('');
-  const [summaryLoading, setSummaryLoading] = useState(false);
-  const [summaryError, setSummaryError] = useState('');
   const [activeNav, setActiveNav] = useState('search');
   const [sort, setSort] = useState('relevance');
   const [toast, setToast] = useState('');
@@ -80,7 +80,7 @@ export default function App() {
     const q = (override ?? query).trim();
     if (q.length < 2) { setError('Saisissez au moins deux caractères pour lancer la recherche.'); return; }
     if (Number(yearMin) > Number(yearMax)) { setError('L’année minimale doit être inférieure ou égale à l’année maximale.'); return; }
-    setQuery(q); setActiveQuery(q); setActiveNav('search'); setLoading(true); setError(''); setSelected([]); setResults([]);
+    setQuery(q); setActiveQuery(q); setActiveNav('search'); setLoading(true); setError(''); setResults([]);
     try {
       const params = new URLSearchParams({ q, domain, year_min: String(yearMin), year_max: String(yearMax), source, limit: String(limit) });
       const response = await fetch(`/api/search?${params.toString()}`, { headers: { Authorization: `Bearer ${authToken}` } });
@@ -98,10 +98,11 @@ export default function App() {
   }
 
   function restoreSearch(item: SavedSearch) {
-    setQuery(item.query); setDomain(item.domain); setYearMin(item.yearMin); setYearMax(item.yearMax); setResults(item.articles); setActiveQuery(item.query); setActiveNav('search'); setSelected([]); setError('');
+    setQuery(item.query); setDomain(item.domain); setYearMin(item.yearMin); setYearMax(item.yearMax); setResults(item.articles); setActiveQuery(item.query); setActiveNav('search'); setError('');
     setToast('Recherche restaurée depuis cet appareil.');
   }
 
+<<<<<<< HEAD
   function toggleSelected(id: string) { setSelected((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]); }
 
   async function runSummary(articles: Article[], mode: 'individual' | 'synthesis' | 'trends') {
@@ -120,6 +121,8 @@ export default function App() {
     finally { setSummaryLoading(false); }
   }
 
+=======
+>>>>>>> origin/mvp-v2
   function clearHistory() { setHistory([]); localStorage.removeItem(HISTORY_KEY); setToast('Historique effacé de cet appareil.'); }
 
   function acceptToken(token: string) {
@@ -145,11 +148,19 @@ export default function App() {
           <button className={`nav-item ${activeNav === 'search' ? 'active' : ''}`} onClick={() => setActiveNav('search')}><Search size={17} /><span>Recherche</span><span className="nav-shortcut">⌘ K</span></button>
           <button className={`nav-item ${activeNav === 'history' ? 'active' : ''}`} onClick={() => setActiveNav('history')}><History size={17} /><span>Historique</span>{history.length > 0 && <span className="nav-count">{history.length}</span>}</button>
         </nav>
+<<<<<<< HEAD
         <div className="sidebar-bottom"><div className="plan-card"><div className="plan-icon"><Sparkles size={15} /></div><div><strong>Prototype de recherche</strong><p>OpenAlex · Crossref</p></div></div><div className="profile-row"><div className="avatar">{authUser.email.slice(0, 1).toUpperCase()}</div><div className="profile-copy"><strong title={authUser.email}>{authUser.email}</strong><span>Compte connecté</span></div><button className="logout-button" onClick={logout} title="Se déconnecter" aria-label="Se déconnecter"><LogOut size={15} /></button></div></div>
       </aside>
 
       <main className="main-area">
         <header className="topbar"><div className="breadcrumbs"><span>Bibliothèque</span><span className="crumb-divider">/</span><strong>{activeNav === 'history' ? 'Historique' : 'Explorer'}</strong></div><div className="topbar-right"><div className="api-status"><span className="status-dot" /> Sources publiques actives</div><div className="topbar-divider" /><button className="icon-button" title="Aide" onClick={() => setToast('Choisissez une source, un sujet et une période pour explorer les publications.')}><span className="help-mark">?</span></button><div className="avatar avatar-small">{authUser.email.slice(0, 1).toUpperCase()}</div></div></header>
+=======
+        <div className="sidebar-bottom"><div className="plan-card"><div className="plan-icon"><Sparkles size={15} /></div><div><strong>Prototype de recherche</strong><p>OpenAlex</p></div></div><div className="profile-row"><div className="avatar">W</div><div className="profile-copy"><strong>Mode démonstration</strong><span>Historique sur cet appareil</span></div><span className="status-dot" /></div></div>
+      </aside>
+
+      <main className="main-area">
+        <header className="topbar"><div className="breadcrumbs"><span>Bibliothèque</span><span className="crumb-divider">/</span><strong>{activeNav === 'history' ? 'Historique' : 'Explorer'}</strong></div><div className="topbar-right"><div className="api-status"><span className="status-dot" /> Sources publiques actives</div><div className="topbar-divider" /><button className="icon-button" title="Aide" onClick={() => setToast('Saisissez un sujet et une période pour trouver des articles en PDF.')}><span className="help-mark">?</span></button><div className="avatar avatar-small">W</div></div></header>
+>>>>>>> origin/mvp-v2
 
         <div className="content-wrap">
           {activeNav === 'history' ? (
@@ -172,7 +183,7 @@ export default function App() {
                   <div className="filter-row">
                     <label className="filter-field domain-field"><span className="filter-label"><Library size={13} /> DOMAINE</span><select value={domain} onChange={(event) => setDomain(event.target.value)}><option value="ai">Intelligence artificielle</option><option value="medicine">Médecine</option><option value="computer_science">Informatique</option><option value="biology">Biologie</option><option value="engineering">Ingénierie</option><option value="social_sciences">Sciences sociales</option><option value="other">Toutes disciplines</option></select></label>
                     <div className="filter-field year-field"><span className="filter-label"><Clock3 size={13} /> PÉRIODE DE PUBLICATION</span><div className="year-inputs"><input aria-label="Année minimale" type="number" min="1900" max="2035" value={yearMin} onChange={(event) => setYearMin(Number(event.target.value))} /><span>à</span><input aria-label="Année maximale" type="number" min="1900" max="2035" value={yearMax} onChange={(event) => setYearMax(Number(event.target.value))} /></div></div>
-                    <label className="filter-field source-field"><span className="filter-label"><Filter size={13} /> SOURCE</span><select value={source} onChange={(event) => setSource(event.target.value)}><option value="openalex">OpenAlex</option><option value="crossref">Crossref</option></select></label><label className="filter-field"><span className="filter-label"><Library size={13} /> NOMBRE MAX.</span><select value={limit} onChange={(event) => setLimit(Number(event.target.value))}><option value={5}>5 articles</option><option value={10}>10 articles</option><option value={20}>20 articles</option><option value={50}>50 articles</option></select></label>
+                    <label className="filter-field"><span className="filter-label"><Library size={13} /> NOMBRE MAX.</span><select value={limit} onChange={(event) => setLimit(Number(event.target.value))}><option value={5}>5 articles</option><option value={10}>10 articles</option><option value={20}>20 articles</option><option value={50}>50 articles</option></select></label>
                   </div>
                 </form>
                 {error && <div className="error-banner"><span>!</span>{error}</div>}
@@ -181,22 +192,19 @@ export default function App() {
 
               {activeQuery ? (
                 <section className="results-section">
-                  <div className="results-heading"><div><div className="section-kicker">RÉSULTATS DE RECHERCHE</div><h2>Publications <span>pour « {activeQuery} »</span></h2><p className="results-meta">{results.length} articles affichés · {DOMAIN_NAMES[domain]} · {yearMin}–{yearMax} · via {source === 'openalex' ? 'OpenAlex' : 'Crossref'}</p></div><div className="results-actions"><label className="sort-select"><ArrowDownUp size={14} /><select value={sort} onChange={(event) => setSort(event.target.value)}><option value="relevance">Meilleurs articles</option><option value="year">Plus récentes</option><option value="citations">Plus citées</option></select></label>{results.length > 0 && <><button className="outline-button" onClick={() => runSummary(results, 'synthesis')}><Sparkles size={15} /> Synthèse complète</button><button className="outline-button" onClick={() => runSummary(results.filter((item) => item.year), 'trends')}><ArrowDownUp size={15} /> Tendances futures</button></>}{selected.length > 0 && <button className="outline-button" onClick={() => runSummary(results.filter((item) => selected.includes(item.id)), 'synthesis')}><Sparkles size={15} /> Synthétiser la sélection ({selected.length})</button>}</div></div>
-                  {loading ? <div className="loading-state"><LoaderCircle className="spin" size={23} /><span>Recherche dans les publications…</span></div> : results.length === 0 ? <div className="empty-card compact"><div className="empty-icon"><Search size={21} /></div><h2>Aucun résultat pour cette requête</h2><p>Essayez d’autres mots-clés, élargissez la période ou changez de source.</p></div> : <div className="article-list">{sortedResults.map((article, index) => <article className="article-card" key={article.id || article.doi || index}><div className="article-topline"><span className="article-type"><FileText size={13} /> {article.type?.replaceAll('-', ' ') || 'Publication'}</span><span className="article-source">{article.provider} <span>·</span> {article.source}</span></div><div className="article-main"><label className={`select-box ${selected.includes(article.id) ? 'checked' : ''}`} title="Sélectionner pour la synthèse"><input type="checkbox" checked={selected.includes(article.id)} onChange={() => toggleSelected(article.id)} /><span>{selected.includes(article.id) && <Check size={12} />}</span></label><div className="article-content"><h3>{article.title}</h3><div className="article-byline">{article.authors.length ? article.authors.slice(0, 4).join(', ') + (article.authors.length > 4 ? ' et al.' : '') : 'Auteurs non renseignés'}<span className="meta-dot">·</span><strong>{article.year || 'Année inconnue'}</strong>{article.cited_by_count ? <><span className="meta-dot">·</span>{article.cited_by_count.toLocaleString('fr-FR')} citations</> : null}</div>{article.abstract ? <p className="article-abstract">{article.abstract.length > 365 ? `${article.abstract.slice(0, 365).trim()}…` : article.abstract}</p> : <p className="article-abstract muted">Aucun résumé bibliographique fourni dans cette notice.</p>}<div className="article-footer"><div className="article-tags">{article.is_open_access && <span className="access-tag"><CheckCircle2 size={12} /> Accès ouvert</span>}{article.doi && <span className="doi-tag">DOI disponible</span>}</div><div className="article-buttons"><button className="text-action" disabled={!article.abstract} onClick={() => runSummary([article], 'individual')}><Sparkles size={14} /> Résumer</button>{article.url && <a className="link-action" href={article.url} target="_blank" rel="noreferrer">Voir l’article <ExternalLink size={13} /></a>}</div></div></div></div></article>)}</div>}
-                  <div className="source-footnote"><span className="source-dot" /> Données bibliographiques fournies par {source === 'openalex' ? 'OpenAlex' : 'Crossref'}. Les résumés et liens restent ceux de la source d’origine.</div>
+                  <div className="results-heading"><div><div className="section-kicker">RÉSULTATS DE RECHERCHE</div><h2>Publications <span>pour « {activeQuery} »</span></h2><p className="results-meta">{results.length} articles affichés · {DOMAIN_NAMES[domain]} · {yearMin}–{yearMax} · via {source === 'openalex' ? 'OpenAlex' : 'Crossref'}</p></div><div className="results-actions"><label className="sort-select"><ArrowDownUp size={14} /><select value={sort} onChange={(event) => setSort(event.target.value)}><option value="relevance">Meilleurs articles</option><option value="year">Plus récentes</option><option value="citations">Plus citées</option></select></label></div></div>
+                  {loading ? <div className="loading-state"><LoaderCircle className="spin" size={23} /><span>Recherche dans les publications…</span></div> : results.length === 0 ? <div className="empty-card compact"><div className="empty-icon"><Search size={21} /></div><h2>Aucun résultat pour cette requête</h2><p>Essayez d’autres mots-clés, élargissez la période ou changez de source.</p></div> : <div className="article-list">{sortedResults.map((article, index) => <article className="article-card" key={article.id || article.doi || index}><div className="article-topline"><span className="article-type"><FileText size={13} /> {article.type?.replaceAll('-', ' ') || 'Publication'}</span><span className="article-source">{article.provider} <span>·</span> {article.source}</span></div><div className="article-main"><div className="article-content"><h3>{article.title}</h3><div className="article-byline">{article.authors.length ? article.authors.slice(0, 4).join(', ') + (article.authors.length > 4 ? ' et al.' : '') : 'Auteurs non renseignés'}<span className="meta-dot">·</span><strong>{article.year || 'Année inconnue'}</strong>{article.cited_by_count ? <><span className="meta-dot">·</span>{article.cited_by_count.toLocaleString('fr-FR')} citations</> : null}</div>{article.abstract ? <p className="article-abstract">{article.abstract.length > 365 ? `${article.abstract.slice(0, 365).trim()}…` : article.abstract}</p> : <p className="article-abstract muted">Aucun résumé bibliographique fourni dans cette notice.</p>}<div className="article-footer"><div className="article-tags">{article.is_open_access && <span className="access-tag"><CheckCircle2 size={12} /> Accès ouvert</span>}{article.doi && <span className="doi-tag">DOI disponible</span>}</div><div className="article-buttons">{article.pdf_url && <a className="link-action pdf-action" href={article.pdf_url} target="_blank" rel="noreferrer"><FileText size={13} /> Ouvrir le PDF</a>}{article.url && <a className="link-action" href={article.url} target="_blank" rel="noreferrer">Voir l’article <ExternalLink size={13} /></a>}</div></div></div></div></article>)}</div>}
+                  <div className="source-footnote"><span className="source-dot" /> Données bibliographiques fournies par {source === 'openalex' ? 'OpenAlex' : 'Crossref'}. Les PDF sont les fichiers des éditeurs et des archives ouvertes.</div>
                 </section>
               ) : (
                 <section className="welcome-strip"><div className="welcome-icon"><Sparkles size={17} /></div><div><strong>Votre prochaine découverte est à portée de recherche.</strong><p>Commencez avec un sujet ci-dessus ou explorez une requête suggérée.</p></div><div className="welcome-arrow"><ArrowRight size={18} /></div></section>
               )}
-              <footer className="page-footer"><span>SciLens <span className="footer-dot">·</span> Prototype de recherche documentaire</span><span>Les résumés de démonstration ne remplacent pas la lecture des articles.</span></footer>
+              <footer className="page-footer"><span>SciLens <span className="footer-dot">·</span> Prototype de recherche documentaire</span><span>Aucun texte généré : uniquement des publications réelles.</span></footer>
             </>
           )}
         </div>
       </main>
 
-      {selected.length > 0 && activeQuery && activeNav === 'search' && <div className="selection-bar"><div className="selection-count"><span className="selection-check"><Check size={13} /></span><strong>{selected.length}</strong> article{selected.length > 1 ? 's' : ''} sélectionné{selected.length > 1 ? 's' : ''}</div><span className="selection-hint">La synthèse utilise les résumés disponibles</span><button className="primary-button selection-submit" onClick={() => runSummary(results.filter((item) => selected.includes(item.id)), 'synthesis')}><Sparkles size={15} /> Synthétiser la sélection <ArrowRight size={15} /></button><button className="selection-clear" onClick={() => setSelected([])} aria-label="Vider la sélection"><X size={16} /></button></div>}
-
-      {(summary || summaryLoading || summaryError) && <div className="modal-backdrop" onClick={() => { setSummary(null); setSummaryError(''); }}><section className="summary-modal" onClick={(event) => event.stopPropagation()}><button className="modal-close" onClick={() => { setSummary(null); setSummaryError(''); }} aria-label="Fermer"><X size={18} /></button><div className="modal-kicker"><span className="modal-spark"><Sparkles size={14} /></span> SYNTHÈSE DOCUMENTAIRE</div><h2>{summaryTitle}</h2><div className="summary-baseline"><span className="baseline-dot" /> Résumé extractif · basé sur le résumé bibliographique</div>{summaryLoading ? <div className="summary-loading"><LoaderCircle className="spin" size={23} /><span>Analyse des résumés disponibles…</span></div> : summaryError ? <div className="error-banner modal-error"><span>!</span>{summaryError}</div> : summary && <><div className="summary-copy">{summary.text.split('\n\n').map((paragraph, index) => <p key={index}>{paragraph}</p>)}</div><div className="summary-note"><span className="note-symbol">i</span><span>{summary.basis}</span></div><div className="summary-references"><div className="section-kicker">SOURCES UTILISÉES</div>{summary.references.map((reference, index) => <a key={`${reference.doi}-${index}`} href={reference.url || reference.doi || '#'} target="_blank" rel="noreferrer"><span className="reference-number">{reference.index || index + 1}</span><span>{reference.title || 'Publication scientifique'}</span><ExternalLink size={13} /></a>)}</div><div className="modal-footer"><span><CheckCircle2 size={14} /> Les références restent consultables</span><button className="primary-button small" onClick={() => { setSummary(null); setSummaryError(''); }}>Terminé <Check size={15} /></button></div></>}</section></div>}
       {toast && <div className="toast-message"><CheckCircle2 size={15} />{toast}</div>}
     </div>
   );
