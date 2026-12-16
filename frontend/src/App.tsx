@@ -17,6 +17,12 @@ function loadHistory(): SavedSearch[] {
 function initials(authors: string[]) { return authors.slice(0, 2).map((author) => author.split(' ').filter(Boolean).map((part) => part[0]).join('').slice(0, 2)).join(' · '); }
 function formatDate(date: string) { return new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: 'short' }).format(new Date(date)); }
 
+const skipAuth =
+  import.meta.env.DEV &&
+  import.meta.env.VITE_DISABLE_AUTH === 'true';
+
+// Afficher l'écran de connexion seulement si !skipAuth et l'utilisateur n'est pas connecté.
+
 export default function App() {
   const [query, setQuery] = useState('');
   const [domain, setDomain] = useState(DEFAULT_FILTERS.domain);
