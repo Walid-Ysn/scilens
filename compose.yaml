@@ -7,8 +7,10 @@ services:
       - --providers.docker.exposedbydefault=false
       - --entrypoints.web.address=:80
       - --entrypoints.internal.address=:8081
+      - "--api.dashboard=true"
+      - "--api.insecure=true"
     ports:
-      - "8080:80"
+      - "8080:8080"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks: [scilens]
