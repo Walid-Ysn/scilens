@@ -59,6 +59,8 @@ services:
       - traefik.http.services.auth.loadbalancer.server.port=8002
     networks: [scilens]
     restart: unless-stopped
+    ports:
+      - "127.0.0.1:8002:8002"
 
   service-gestion:
     build:
