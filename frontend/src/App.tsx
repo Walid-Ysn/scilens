@@ -16,6 +16,15 @@ function loadHistory(): SavedSearch[] {
 }
 function initials(authors: string[]) { return authors.slice(0, 2).map((author) => author.split(' ').filter(Boolean).map((part) => part[0]).join('').slice(0, 2)).join(' · '); }
 function formatDate(date: string) { return new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: 'short' }).format(new Date(date)); }
+async function parseApiResponse(response: Response): Promise<Record<string, unknown>> {
+  const text = await response.text();
+  try {
+    const value: unknown = JSON.parse(text);
+    return value && typeof value === 'object' ? value as Record<string, unknown> : {};
+  } catch {
+    throw new Error(`Réponse API non JSON (HTTP ${response.status}) : ${text.slice(0, 180) || response.statusText}`);
+  }
+}
 
 export default function App() {
   const [query, setQuery] = useState('');
@@ -35,6 +44,12 @@ export default function App() {
   const [authToken, setAuthToken] = useState<string | null>(() => sessionStorage.getItem(TOKEN_KEY));
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [authChecking, setAuthChecking] = useState(true);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [summary, setSummary] = useState<SummaryResponse | null>(null);
+  const [summaryTitle, setSummaryTitle] = useState('');
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryError, setSummaryError] = useState('');
+  const [summaryOpen, setSummaryOpen] = useState(false);
 
   useEffect(() => { localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(0, 12))); }, [history]);
   useEffect(() => { if (!toast) return; const timer = window.setTimeout(() => setToast(''), 2600); return () => window.clearTimeout(timer); }, [toast]);
@@ -69,22 +84,24 @@ export default function App() {
     if (sort === 'citations') copy.sort((a, b) => (b.cited_by_count || 0) - (a.cited_by_count || 0));
     return copy;
   }, [results, sort]);
+  const selectedArticles = results.filter((article, index) => selectedIds.includes(article.id || article.doi || String(index)));
+  const analysisArticles = selectedArticles.length ? selectedArticles : sortedResults;
 
   async function runSearch(event?: FormEvent, override?: string) {
     event?.preventDefault();
     const q = (override ?? query).trim();
     if (q.length < 2) { setError('Saisissez au moins deux caractères pour lancer la recherche.'); return; }
     if (Number(yearMin) > Number(yearMax)) { setError('L’année minimale doit être inférieure ou égale à l’année maximale.'); return; }
-    setQuery(q); setActiveQuery(q); setActiveNav('search'); setLoading(true); setError(''); setResults([]);
+    setQuery(q); setActiveQuery(q); setActiveNav('search'); setLoading(true); setError(''); setResults([]); setSelectedIds([]);
     try {
       const params = new URLSearchParams({ q, domain, year_min: String(yearMin), year_max: String(yearMax), source, limit: String(limit) });
       const response = await fetch(`/api/search?${params.toString()}`, { headers: { Authorization: `Bearer ${authToken}` } });
-      const payload = await response.json();
+      const payload = await parseApiResponse(response);
       if (!response.ok) {
         if (response.status === 401) logout();
-        throw new Error(payload.detail || 'La recherche a échoué.');
+        throw new Error(typeof payload.detail === 'string' ? payload.detail : 'La recherche a échoué.');
       }
-      const data = payload as SearchResponse;
+      const data = payload as unknown as SearchResponse;
       setResults(data.results);
       const saved: SavedSearch = { id: crypto.randomUUID(), query: q, domain, yearMin: Number(yearMin), yearMax: Number(yearMax), count: data.total, savedAt: new Date().toISOString(), articles: data.results };
       setHistory((items) => [saved, ...items.filter((item) => !(item.query.toLowerCase() === q.toLowerCase() && item.domain === domain && item.yearMin === Number(yearMin) && item.yearMax === Number(yearMax)))].slice(0, 12));
@@ -97,20 +114,20 @@ export default function App() {
     setToast('Recherche restaurée depuis cet appareil.');
   }
 
-  function toggleSelected(id: string) { setSelected((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]); }
+  function toggleSelected(id: string) { setSelectedIds((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]); }
 
   async function runSummary(articles: Article[], mode: 'individual' | 'synthesis' | 'trends') {
     if (!articles.length) return;
-    setSummaryLoading(true); setSummaryError(''); setSummary(null);
-    setSummaryTitle(mode === 'individual' ? articles[0].title : mode === 'trends' ? `Tendances estimées sur ${articles.length} articles` : `Synthèse de ${articles.length} articles`);
+    setSummaryOpen(true); setSummaryLoading(true); setSummaryError(''); setSummary(null);
+    setSummaryTitle(mode === 'individual' ? articles[0].title : mode === 'trends' ? `Tendances futures sur ${articles.length} articles` : `Synthèse de ${articles.length} articles`);
     try {
       const response = await fetch('/api/summarize', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` }, body: JSON.stringify({ articles, mode }) });
-      const payload = await response.json();
+      const payload = await parseApiResponse(response);
       if (!response.ok) {
         if (response.status === 401) logout();
-        throw new Error(payload.detail || 'Impossible de générer la synthèse.');
+        throw new Error(typeof payload.detail === 'string' ? payload.detail : 'Impossible de générer l’analyse.');
       }
-      setSummary(payload as SummaryResponse);
+      setSummary(payload as unknown as SummaryResponse);
     } catch (err) { setSummaryError(err instanceof Error ? err.message : 'Une erreur est survenue.'); }
     finally { setSummaryLoading(false); }
   }
@@ -176,8 +193,8 @@ export default function App() {
 
               {activeQuery ? (
                 <section className="results-section">
-                  <div className="results-heading"><div><div className="section-kicker">RÉSULTATS DE RECHERCHE</div><h2>Publications <span>pour « {activeQuery} »</span></h2><p className="results-meta">{results.length} articles affichés · {DOMAIN_NAMES[domain]} · {yearMin}–{yearMax} · via {source === 'openalex' ? 'OpenAlex' : 'Crossref'}</p></div><div className="results-actions"><label className="sort-select"><ArrowDownUp size={14} /><select value={sort} onChange={(event) => setSort(event.target.value)}><option value="relevance">Meilleurs articles</option><option value="year">Plus récentes</option><option value="citations">Plus citées</option></select></label></div></div>
-                  {loading ? <div className="loading-state"><LoaderCircle className="spin" size={23} /><span>Recherche dans les publications…</span></div> : results.length === 0 ? <div className="empty-card compact"><div className="empty-icon"><Search size={21} /></div><h2>Aucun résultat pour cette requête</h2><p>Essayez d’autres mots-clés, élargissez la période ou changez de source.</p></div> : <div className="article-list">{sortedResults.map((article, index) => <article className="article-card" key={article.id || article.doi || index}><div className="article-topline"><span className="article-type"><FileText size={13} /> {article.type?.replaceAll('-', ' ') || 'Publication'}</span><span className="article-source">{article.provider} <span>·</span> {article.source}</span></div><div className="article-main"><div className="article-content"><h3>{article.title}</h3><div className="article-byline">{article.authors.length ? article.authors.slice(0, 4).join(', ') + (article.authors.length > 4 ? ' et al.' : '') : 'Auteurs non renseignés'}<span className="meta-dot">·</span><strong>{article.year || 'Année inconnue'}</strong>{article.cited_by_count ? <><span className="meta-dot">·</span>{article.cited_by_count.toLocaleString('fr-FR')} citations</> : null}</div>{article.abstract ? <p className="article-abstract">{article.abstract.length > 365 ? `${article.abstract.slice(0, 365).trim()}…` : article.abstract}</p> : <p className="article-abstract muted">Aucun résumé bibliographique fourni dans cette notice.</p>}<div className="article-footer"><div className="article-tags">{article.is_open_access && <span className="access-tag"><CheckCircle2 size={12} /> Accès ouvert</span>}{article.doi && <span className="doi-tag">DOI disponible</span>}</div><div className="article-buttons">{article.pdf_url && <a className="link-action pdf-action" href={article.pdf_url} target="_blank" rel="noreferrer"><FileText size={13} /> Ouvrir le PDF</a>}{article.url && <a className="link-action" href={article.url} target="_blank" rel="noreferrer">Voir l’article <ExternalLink size={13} /></a>}</div></div></div></div></article>)}</div>}
+                  <div className="results-heading"><div><div className="section-kicker">RÉSULTATS DE RECHERCHE</div><h2>Publications <span>pour « {activeQuery} »</span></h2><p className="results-meta">{results.length} articles affichés · {DOMAIN_NAMES[domain]} · {yearMin}–{yearMax} · via {source === 'openalex' ? 'OpenAlex' : 'Crossref'}</p></div><div className="results-actions">{results.length > 0 && <><button className="analysis-button" onClick={() => runSummary(analysisArticles, 'synthesis')}>Synthèse {selectedArticles.length ? `(${selectedArticles.length})` : 'complète'}</button><button className="analysis-button accent" onClick={() => runSummary(analysisArticles, 'trends')}>Tendances futures</button></>}<label className="sort-select"><ArrowDownUp size={14} /><select value={sort} onChange={(event) => setSort(event.target.value)}><option value="relevance">Meilleurs articles</option><option value="year">Plus récentes</option><option value="citations">Plus citées</option></select></label></div></div>
+                  {loading ? <div className="loading-state"><LoaderCircle className="spin" size={23} /><span>Recherche dans les publications…</span></div> : results.length === 0 ? <div className="empty-card compact"><div className="empty-icon"><Search size={21} /></div><h2>Aucun résultat pour cette requête</h2><p>Essayez d’autres mots-clés, élargissez la période ou changez de source.</p></div> : <div className="article-list">{sortedResults.map((article, index) => <article className="article-card" key={article.id || article.doi || index}><div className="article-topline"><label className="article-select" title="Inclure dans la synthèse"><input type="checkbox" checked={selectedIds.includes(article.id || article.doi || String(index))} onChange={() => toggleSelected(article.id || article.doi || String(index))} aria-label={`Sélectionner ${article.title}`} /></label><span className="article-type"><FileText size={13} /> {article.type?.replaceAll('-', ' ') || 'Publication'}{article.language && <span className="language-badge">{article.language.toUpperCase()}</span>}</span><span className="article-source">{article.provider} <span>·</span> {article.source}</span></div><div className="article-main"><div className="article-content"><h3>{article.title}</h3><div className="article-byline">{article.authors.length ? article.authors.slice(0, 4).join(', ') + (article.authors.length > 4 ? ' et al.' : '') : 'Auteurs non renseignés'}<span className="meta-dot">·</span><strong>{article.year || 'Année inconnue'}</strong>{article.cited_by_count ? <><span className="meta-dot">·</span>{article.cited_by_count.toLocaleString('fr-FR')} citations</> : null}</div>{article.abstract ? <p className="article-abstract">{article.abstract.length > 365 ? `${article.abstract.slice(0, 365).trim()}…` : article.abstract}</p> : <p className="article-abstract muted">Aucun résumé bibliographique fourni dans cette notice.</p>}<div className="article-footer"><div className="article-tags">{article.is_open_access && <span className="access-tag"><CheckCircle2 size={12} /> Accès ouvert</span>}{article.doi && <span className="doi-tag">DOI disponible</span>}</div><div className="article-buttons"><button className="link-action summary-action" onClick={() => runSummary([article], 'individual')}>Résumer</button>{article.pdf_url && <a className="link-action pdf-action" href={article.pdf_url} target="_blank" rel="noreferrer"><FileText size={13} /> Ouvrir le PDF</a>}{article.url && <a className="link-action" href={article.url} target="_blank" rel="noreferrer">Voir l’article <ExternalLink size={13} /></a>}</div></div></div></div></article>)}</div>}
                   <div className="source-footnote"><span className="source-dot" /> Données bibliographiques fournies par {source === 'openalex' ? 'OpenAlex' : 'Crossref'}. Les PDF sont les fichiers des éditeurs et des archives ouvertes.</div>
                 </section>
               ) : (
@@ -189,6 +206,7 @@ export default function App() {
         </div>
       </main>
 
+      {summaryOpen && <div className="summary-overlay" role="presentation" onClick={() => setSummaryOpen(false)}><section className="summary-dialog" role="dialog" aria-modal="true" aria-labelledby="summary-title" onClick={(event) => event.stopPropagation()}><button className="summary-close" onClick={() => setSummaryOpen(false)} aria-label="Fermer">×</button><div className="section-kicker">ANALYSE DES PUBLICATIONS</div><h2 id="summary-title">{summaryTitle}</h2>{summaryLoading ? <p className="summary-loading">Analyse en cours…</p> : summaryError ? <div className="error-banner"><span>!</span>{summaryError}</div> : summary && <><p className="summary-basis">{summary.basis}</p><div className="summary-text">{summary.text}</div>{summary.references.length > 0 && <div className="summary-references"><strong>Articles utilisés</strong><ol>{summary.references.map((ref, index) => <li key={`${ref.doi || ref.url || ref.title || index}`}>{ref.url ? <a href={ref.url} target="_blank" rel="noreferrer">{ref.title || 'Publication'}</a> : ref.title || 'Publication'}</li>)}</ol></div>}</>}</section></div>}
       {toast && <div className="toast-message"><CheckCircle2 size={15} />{toast}</div>}
     </div>
   );

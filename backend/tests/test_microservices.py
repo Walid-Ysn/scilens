@@ -101,3 +101,26 @@ def test_management_can_require_a_token() -> None:
             gestion.settings.auth_required = False
 
     asyncio.run(scenario())
+
+
+def test_language_detection_accepts_french_and_english_but_rejects_other_languages() -> None:
+    english = (
+        "Systematic review of machine learning",
+        "This review examines the development of machine learning methods across a broad range of scientific disciplines. "
+        "The findings indicate that data quality, reproducibility, and transparent evaluation are essential for reliable research outcomes.",
+    )
+    french = (
+        "Revue systématique de l’apprentissage automatique",
+        "Cette revue examine le développement des méthodes d’apprentissage automatique dans plusieurs disciplines scientifiques. "
+        "Les résultats indiquent que la qualité des données, la reproductibilité et une évaluation transparente sont essentielles pour obtenir des résultats de recherche fiables.",
+    )
+    malay = (
+        "Kajian sistematik pembelajaran mesin",
+        "Kajian ini meneliti perkembangan kaedah pembelajaran mesin dalam pelbagai bidang sains. "
+        "Hasil kajian menunjukkan bahawa kualiti data dan penilaian yang telus adalah penting untuk penyelidikan yang boleh dipercayai.",
+    )
+    assert analyse.detect_article_language(*english) == "en"
+    assert analyse.detect_article_language(*french) == "fr"
+    # A misleading provider label is deliberately not passed to the local detector.
+    assert analyse.detect_article_language(*malay) is None
+    assert analyse.detect_article_language("AI", "ML in health.") is None
