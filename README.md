@@ -74,6 +74,17 @@ poetry -C backend run python -m ml_pipeline.collect_openalex_yearly `
   --output ../data/raw/medical_ml_annual.csv
 ```
 
-**Limite importante :** `group_by` retourne des comptages fondés sur la langue déclarée par OpenAlex; ce n’est pas une validation locale des titres/résumés article par article comme dans le filtre de l’interface. Le CSV marque explicitement cette provenance. Il sert à vérifier l’ingestion et la qualité de l’historique, pas encore à revendiquer une prévision fondée sur des textes tous confirmés FR/EN. La prochaine étape devra qualifier cette limite ou récupérer et classifier les notices avant d’entraîner un modèle.
+**Limite importante :** `group_by` retourne des comptages fondés sur la langue déclarée par OpenAlex; ce n’est pas une validation locale des titres/résumés article par article comme dans le filtre de l’interface. Le CSV marque explicitement cette provenance. Une comparaison exploratoire peut mesurer les erreurs chronologiques sur ces agrégats, mais ne valide pas encore une prédiction fondée sur des textes tous confirmés FR/EN. Avant intégration au produit, il faudra qualifier cette limite ou récupérer et classifier les notices individuellement.
 
-Pandas et scikit-learn sont dans le groupe Poetry `ml`, non dans les dépendances installées par défaut dans les microservices. MLflow sera ajouté lorsque le premier entraînement évalué sera défini; DVC attendra le choix d’un stockage distant et la décision de versionner les fichiers réels.
+Comparer le baseline naïf, la régression linéaire et la régression de Poisson avec validation walk-forward par horizons (sans mélange aléatoire des années) :
+
+```powershell
+poetry -C backend run python -m ml_pipeline.compare_models `
+  --input ../data/raw/intelligence_artificielle_2000_2025.csv `
+  --metrics-output ../data/raw/intelligence_artificielle_metrics.csv `
+  --backtest-output ../data/raw/intelligence_artificielle_backtest.csv `
+  --forecast-output ../data/raw/intelligence_artificielle_forecast.csv `
+  --minimum-training-years 10 --horizon 3
+```
+
+Pandas et scikit-learn sont dans le groupe Poetry optionnel `ml`, non dans les dépendances installées par défaut dans les microservices. MLflow sera ajouté lorsque le protocole d’évaluation sera stabilisé; DVC attendra le choix d’un stockage distant pour les vrais fichiers de données.
