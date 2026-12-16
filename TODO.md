@@ -32,3 +32,12 @@
 
 - Le projet inclut des instructions de démarrage local.
 - La démonstration couvre recherche, filtrage MIN–MAX, résumé individuel, synthèse multi-articles et consultation de l’historique.
+
+## Backend Python en microservices
+
+- Traefik sert de point d’entrée HTTP, route l’API de gestion et répartit les requêtes entre les instances déclarées dans Docker Compose.
+- Docker Compose fournit un DNS interne par nom de service, un réseau privé, un volume PostgreSQL et les variables de configuration chargées par pydantic-settings.
+- Le service de gestion FastAPI valide les requêtes, journalise les recherches dans PostgreSQL et appelle le service d’analyse avec HTTPX asynchrone, délais configurables et aiobreaker.
+- Le service d’analyse FastAPI prend en charge OpenAlex, Crossref, les résumés, les synthèses et l’estimation de tendances.
+- Un service d’authentification FastAPI distinct gère les comptes email/mot de passe, les mots de passe hachés Argon2 et les JWT expirables.
+- Le service de gestion peut vérifier les JWT auprès du service d’authentification ; le contrôle reste désactivé tant que l’interface ne transmet pas de jeton.

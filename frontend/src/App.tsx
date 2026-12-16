@@ -1,10 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
+<<<<<<< HEAD
+import { ArrowDownUp, ArrowRight, ArrowUpRight, BookOpen, Check, CheckCircle2, Clock3, ExternalLink, FileText, Filter, History, Library, LoaderCircle, LogOut, Search, Sparkles, X } from 'lucide-react';
+import AuthGate from './AuthGate';
+import type { Article, SearchResponse, SummaryResponse } from './types';
+=======
 import { ArrowDownUp, ArrowRight, ArrowUpRight, BookOpen, CheckCircle2, Clock3, ExternalLink, FileText, History, Library, LoaderCircle, Search, Sparkles } from 'lucide-react';
 import type { Article, SearchResponse } from './types';
+>>>>>>> origin/mvp-v2
 
 type SavedSearch = { id: string; query: string; domain: string; yearMin: number; yearMax: number; count: number; savedAt: string; articles: Article[] };
+type AuthUser = { id: string; email: string };
 const HISTORY_KEY = 'scilens-search-history-v1';
+const TOKEN_KEY = 'scilens-access-token-v1';
 const DOMAIN_NAMES: Record<string, string> = { ai: 'Intelligence artificielle', medicine: 'Médecine', computer_science: 'Informatique', biology: 'Biologie', engineering: 'Ingénierie', social_sciences: 'Sciences sociales', other: 'Toutes disciplines' };
 const DEFAULT_FILTERS = { domain: 'ai', yearMin: 2018, yearMax: 2026, source: 'openalex' };
 
@@ -29,9 +37,36 @@ export default function App() {
   const [activeNav, setActiveNav] = useState('search');
   const [sort, setSort] = useState('relevance');
   const [toast, setToast] = useState('');
+  const [authToken, setAuthToken] = useState<string | null>(() => sessionStorage.getItem(TOKEN_KEY));
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authChecking, setAuthChecking] = useState(true);
 
   useEffect(() => { localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(0, 12))); }, [history]);
   useEffect(() => { if (!toast) return; const timer = window.setTimeout(() => setToast(''), 2600); return () => window.clearTimeout(timer); }, [toast]);
+  useEffect(() => {
+    let active = true;
+    if (!authToken) {
+      setAuthUser(null);
+      setAuthChecking(false);
+      return () => { active = false; };
+    }
+    setAuthChecking(true);
+    fetch('/api/auth/me', { headers: { Authorization: `Bearer ${authToken}` } })
+      .then(async (response) => {
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(typeof payload.detail === 'string' ? payload.detail : 'Session invalide.');
+        return payload as AuthUser;
+      })
+      .then((user) => { if (active) setAuthUser(user); })
+      .catch(() => {
+        if (!active) return;
+        sessionStorage.removeItem(TOKEN_KEY);
+        setAuthToken(null);
+        setAuthUser(null);
+      })
+      .finally(() => { if (active) setAuthChecking(false); });
+    return () => { active = false; };
+  }, [authToken]);
 
   const sortedResults = useMemo(() => {
     const copy = [...results];
@@ -48,9 +83,12 @@ export default function App() {
     setQuery(q); setActiveQuery(q); setActiveNav('search'); setLoading(true); setError(''); setResults([]);
     try {
       const params = new URLSearchParams({ q, domain, year_min: String(yearMin), year_max: String(yearMax), source, limit: String(limit) });
-      const response = await fetch(`/api/search?${params.toString()}`);
+      const response = await fetch(`/api/search?${params.toString()}`, { headers: { Authorization: `Bearer ${authToken}` } });
       const payload = await response.json();
-      if (!response.ok) throw new Error(payload.detail || 'La recherche a échoué.');
+      if (!response.ok) {
+        if (response.status === 401) logout();
+        throw new Error(payload.detail || 'La recherche a échoué.');
+      }
       const data = payload as SearchResponse;
       setResults(data.results);
       const saved: SavedSearch = { id: crypto.randomUUID(), query: q, domain, yearMin: Number(yearMin), yearMax: Number(yearMax), count: data.total, savedAt: new Date().toISOString(), articles: data.results };
@@ -64,7 +102,42 @@ export default function App() {
     setToast('Recherche restaurée depuis cet appareil.');
   }
 
+<<<<<<< HEAD
+  function toggleSelected(id: string) { setSelected((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]); }
+
+  async function runSummary(articles: Article[], mode: 'individual' | 'synthesis' | 'trends') {
+    if (!articles.length) return;
+    setSummaryLoading(true); setSummaryError(''); setSummary(null);
+    setSummaryTitle(mode === 'individual' ? articles[0].title : mode === 'trends' ? `Tendances estimées sur ${articles.length} articles` : `Synthèse de ${articles.length} articles`);
+    try {
+      const response = await fetch('/api/summarize', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` }, body: JSON.stringify({ articles, mode }) });
+      const payload = await response.json();
+      if (!response.ok) {
+        if (response.status === 401) logout();
+        throw new Error(payload.detail || 'Impossible de générer la synthèse.');
+      }
+      setSummary(payload as SummaryResponse);
+    } catch (err) { setSummaryError(err instanceof Error ? err.message : 'Une erreur est survenue.'); }
+    finally { setSummaryLoading(false); }
+  }
+
+=======
+>>>>>>> origin/mvp-v2
   function clearHistory() { setHistory([]); localStorage.removeItem(HISTORY_KEY); setToast('Historique effacé de cet appareil.'); }
+
+  function acceptToken(token: string) {
+    sessionStorage.setItem(TOKEN_KEY, token);
+    setAuthToken(token);
+  }
+
+  function logout() {
+    sessionStorage.removeItem(TOKEN_KEY);
+    setAuthToken(null);
+    setAuthUser(null);
+  }
+
+  if (authChecking) return <main className="auth-loading"><div className="auth-brand-mark"><BookOpen size={20} /></div><span>Vérification de votre session…</span></main>;
+  if (!authUser || !authToken) return <AuthGate onAuthenticated={acceptToken} />;
 
   return (
     <div className="app-shell">
@@ -75,11 +148,19 @@ export default function App() {
           <button className={`nav-item ${activeNav === 'search' ? 'active' : ''}`} onClick={() => setActiveNav('search')}><Search size={17} /><span>Recherche</span><span className="nav-shortcut">⌘ K</span></button>
           <button className={`nav-item ${activeNav === 'history' ? 'active' : ''}`} onClick={() => setActiveNav('history')}><History size={17} /><span>Historique</span>{history.length > 0 && <span className="nav-count">{history.length}</span>}</button>
         </nav>
+<<<<<<< HEAD
+        <div className="sidebar-bottom"><div className="plan-card"><div className="plan-icon"><Sparkles size={15} /></div><div><strong>Prototype de recherche</strong><p>OpenAlex · Crossref</p></div></div><div className="profile-row"><div className="avatar">{authUser.email.slice(0, 1).toUpperCase()}</div><div className="profile-copy"><strong title={authUser.email}>{authUser.email}</strong><span>Compte connecté</span></div><button className="logout-button" onClick={logout} title="Se déconnecter" aria-label="Se déconnecter"><LogOut size={15} /></button></div></div>
+      </aside>
+
+      <main className="main-area">
+        <header className="topbar"><div className="breadcrumbs"><span>Bibliothèque</span><span className="crumb-divider">/</span><strong>{activeNav === 'history' ? 'Historique' : 'Explorer'}</strong></div><div className="topbar-right"><div className="api-status"><span className="status-dot" /> Sources publiques actives</div><div className="topbar-divider" /><button className="icon-button" title="Aide" onClick={() => setToast('Choisissez une source, un sujet et une période pour explorer les publications.')}><span className="help-mark">?</span></button><div className="avatar avatar-small">{authUser.email.slice(0, 1).toUpperCase()}</div></div></header>
+=======
         <div className="sidebar-bottom"><div className="plan-card"><div className="plan-icon"><Sparkles size={15} /></div><div><strong>Prototype de recherche</strong><p>OpenAlex</p></div></div><div className="profile-row"><div className="avatar">W</div><div className="profile-copy"><strong>Mode démonstration</strong><span>Historique sur cet appareil</span></div><span className="status-dot" /></div></div>
       </aside>
 
       <main className="main-area">
         <header className="topbar"><div className="breadcrumbs"><span>Bibliothèque</span><span className="crumb-divider">/</span><strong>{activeNav === 'history' ? 'Historique' : 'Explorer'}</strong></div><div className="topbar-right"><div className="api-status"><span className="status-dot" /> Sources publiques actives</div><div className="topbar-divider" /><button className="icon-button" title="Aide" onClick={() => setToast('Saisissez un sujet et une période pour trouver des articles en PDF.')}><span className="help-mark">?</span></button><div className="avatar avatar-small">W</div></div></header>
+>>>>>>> origin/mvp-v2
 
         <div className="content-wrap">
           {activeNav === 'history' ? (
