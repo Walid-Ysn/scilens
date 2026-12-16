@@ -23,3 +23,9 @@
 - Traefik est le point d’entrée; les services FastAPI séparés sont gestion, analyse et auth. La gestion délègue à l’analyse par HTTPX et peut vérifier les JWT avec auth. Docker Compose fournit réseau privé, DNS, PostgreSQL et volume persistant.
 - Valider les paramètres, fournir des erreurs HTTP compréhensibles, protéger les secrets par variables d’environnement et ne pas commiter de secrets.
 - Maintenir des tests automatiques pour validation de recherche, flux interservices, JWT et détection des langues; tester le build frontend. Le déploiement complet se fait par Docker Compose.
+
+## Préparation progressive du volet ML
+
+- Première étape : collecter une série annuelle réelle par requête avec source, période, filtre linguistique déclaré et date de collecte, puis valider sa complétude. Le collecteur OpenAlex actuel expose clairement que les agrégats `language:en|fr` reposent sur la métadonnée fournisseur et ne vérifient pas chaque texte.
+- Pandas et scikit-learn sont isolés dans le groupe Poetry `ml`; ils ne sont pas injectés dans tous les conteneurs applicatifs. Aucun modèle ne doit être entraîné avant disponibilité d’un historique réel et d’une validation chronologique.
+- Suite prévue : référence naïve + modèle de comptage/série temporelle, backtesting temporel, métriques, puis suivi MLflow. DVC nécessite un stockage distant défini; il sera ajouté avant de versionner des jeux de données volumineux.

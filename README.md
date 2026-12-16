@@ -58,3 +58,22 @@ uv tool run --from poetry poetry -C backend run pytest -q
 ```
 
 Le démarrage Docker intégré n’a pas été exécuté dans l’environnement de développement de ce correctif.
+
+## Première étape ML : construire un historique annuel réel
+
+Un collecteur expérimental est disponible dans `backend/ml_pipeline/collect_openalex_yearly.py`. Il demande à OpenAlex des comptages agrégés par année pour une requête réelle, avec son filtre de langues déclaré `en|fr`, puis écrit un CSV traçable. La récupération se fait à la demande : aucun jeu de données artificiel n’est utilisé ni commité. La clé OpenAlex est facultative pour les petits essais; pour un usage répété, la documentation officielle recommande une clé gratuite.
+
+Installer séparément les outils de préparation/modélisation, sans alourdir les conteneurs de l’application :
+
+```powershell
+poetry -C backend install --with ml
+# Facultatif, si une clé OpenAlex personnelle est configurée :
+$env:OPENALEX_API_KEY = "votre_clé"
+poetry -C backend run python -m ml_pipeline.collect_openalex_yearly `
+  --query "machine learning in medicine" --year-min 2010 --year-max 2025 `
+  --output ../data/raw/medical_ml_annual.csv
+```
+
+**Limite importante :** `group_by` retourne des comptages fondés sur la langue déclarée par OpenAlex; ce n’est pas une validation locale des titres/résumés article par article comme dans le filtre de l’interface. Le CSV marque explicitement cette provenance. Il sert à vérifier l’ingestion et la qualité de l’historique, pas encore à revendiquer une prévision fondée sur des textes tous confirmés FR/EN. La prochaine étape devra qualifier cette limite ou récupérer et classifier les notices avant d’entraîner un modèle.
+
+Pandas et scikit-learn sont dans le groupe Poetry `ml`, non dans les dépendances installées par défaut dans les microservices. MLflow sera ajouté lorsque le premier entraînement évalué sera défini; DVC attendra le choix d’un stockage distant et la décision de versionner les fichiers réels.
