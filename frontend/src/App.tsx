@@ -1,13 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
-<<<<<<< HEAD
 import { ArrowDownUp, ArrowRight, ArrowUpRight, BookOpen, Check, CheckCircle2, Clock3, ExternalLink, FileText, Filter, History, Library, LoaderCircle, LogOut, Search, Sparkles, X } from 'lucide-react';
 import AuthGate from './AuthGate';
 import type { Article, SearchResponse, SummaryResponse } from './types';
-=======
-import { ArrowDownUp, ArrowRight, ArrowUpRight, BookOpen, CheckCircle2, Clock3, ExternalLink, FileText, History, Library, LoaderCircle, Search, Sparkles } from 'lucide-react';
-import type { Article, SearchResponse } from './types';
->>>>>>> origin/mvp-v2
 
 type SavedSearch = { id: string; query: string; domain: string; yearMin: number; yearMax: number; count: number; savedAt: string; articles: Article[] };
 type AuthUser = { id: string; email: string };
@@ -102,7 +97,6 @@ export default function App() {
     setToast('Recherche restaurée depuis cet appareil.');
   }
 
-<<<<<<< HEAD
   function toggleSelected(id: string) { setSelected((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]); }
 
   async function runSummary(articles: Article[], mode: 'individual' | 'synthesis' | 'trends') {
@@ -121,8 +115,6 @@ export default function App() {
     finally { setSummaryLoading(false); }
   }
 
-=======
->>>>>>> origin/mvp-v2
   function clearHistory() { setHistory([]); localStorage.removeItem(HISTORY_KEY); setToast('Historique effacé de cet appareil.'); }
 
   function acceptToken(token: string) {
@@ -148,19 +140,11 @@ export default function App() {
           <button className={`nav-item ${activeNav === 'search' ? 'active' : ''}`} onClick={() => setActiveNav('search')}><Search size={17} /><span>Recherche</span><span className="nav-shortcut">⌘ K</span></button>
           <button className={`nav-item ${activeNav === 'history' ? 'active' : ''}`} onClick={() => setActiveNav('history')}><History size={17} /><span>Historique</span>{history.length > 0 && <span className="nav-count">{history.length}</span>}</button>
         </nav>
-<<<<<<< HEAD
         <div className="sidebar-bottom"><div className="plan-card"><div className="plan-icon"><Sparkles size={15} /></div><div><strong>Prototype de recherche</strong><p>OpenAlex · Crossref</p></div></div><div className="profile-row"><div className="avatar">{authUser.email.slice(0, 1).toUpperCase()}</div><div className="profile-copy"><strong title={authUser.email}>{authUser.email}</strong><span>Compte connecté</span></div><button className="logout-button" onClick={logout} title="Se déconnecter" aria-label="Se déconnecter"><LogOut size={15} /></button></div></div>
       </aside>
 
       <main className="main-area">
         <header className="topbar"><div className="breadcrumbs"><span>Bibliothèque</span><span className="crumb-divider">/</span><strong>{activeNav === 'history' ? 'Historique' : 'Explorer'}</strong></div><div className="topbar-right"><div className="api-status"><span className="status-dot" /> Sources publiques actives</div><div className="topbar-divider" /><button className="icon-button" title="Aide" onClick={() => setToast('Choisissez une source, un sujet et une période pour explorer les publications.')}><span className="help-mark">?</span></button><div className="avatar avatar-small">{authUser.email.slice(0, 1).toUpperCase()}</div></div></header>
-=======
-        <div className="sidebar-bottom"><div className="plan-card"><div className="plan-icon"><Sparkles size={15} /></div><div><strong>Prototype de recherche</strong><p>OpenAlex</p></div></div><div className="profile-row"><div className="avatar">W</div><div className="profile-copy"><strong>Mode démonstration</strong><span>Historique sur cet appareil</span></div><span className="status-dot" /></div></div>
-      </aside>
-
-      <main className="main-area">
-        <header className="topbar"><div className="breadcrumbs"><span>Bibliothèque</span><span className="crumb-divider">/</span><strong>{activeNav === 'history' ? 'Historique' : 'Explorer'}</strong></div><div className="topbar-right"><div className="api-status"><span className="status-dot" /> Sources publiques actives</div><div className="topbar-divider" /><button className="icon-button" title="Aide" onClick={() => setToast('Saisissez un sujet et une période pour trouver des articles en PDF.')}><span className="help-mark">?</span></button><div className="avatar avatar-small">W</div></div></header>
->>>>>>> origin/mvp-v2
 
         <div className="content-wrap">
           {activeNav === 'history' ? (
