@@ -72,7 +72,7 @@ services:
       SERVICE_NAME: service-gestion
       ANALYSIS_SERVICE_URL: http://traefik:8081/internal/analyse
       AUTH_SERVICE_URL: http://service-auth:8002
-      AUTH_REQUIRED: ${AUTH_REQUIRED:-true}
+      AUTH_REQUIRED: ${AUTH_REQUIRED:-false}
       HTTP_TIMEOUT_SECONDS: ${HTTP_TIMEOUT_SECONDS:-8}
       DATABASE_URL: postgresql://${POSTGRES_USER:-scilens}:${POSTGRES_PASSWORD:?Définir POSTGRES_PASSWORD dans .env}@postgres:5432/${POSTGRES_DB:-scilens}
     depends_on:

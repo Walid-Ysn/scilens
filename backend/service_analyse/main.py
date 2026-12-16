@@ -11,8 +11,11 @@ from math import sqrt
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query
+from langdetect import DetectorFactory, LangDetectException, detect_langs
 from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DetectorFactory.seed = 0
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
@@ -47,13 +50,18 @@ def fetch_json(url: str) -> dict:
         raise HTTPException(status_code=502, detail="La source est momentanément indisponible. Réessayez dans quelques instants.") from exc
 
 
-def normalize_language(value: object) -> str | None:
-    if isinstance(value, list):
-        value = value[0] if value else None
-    if not isinstance(value, str):
+def detect_article_language(title: str, abstract: str) -> str | None:
+    """Classify the article text locally; provider language metadata can be wrong or missing."""
+    text = clean_markup(f"{title or ''}. {abstract or ''}")
+    if len(re.findall(r"[A-Za-zÀ-ÿ]", text)) < 60:
         return None
-    code = re.split(r"[-_]", value.strip().lower(), maxsplit=1)[0]
-    return code if code in {"en", "fr"} else None
+    try:
+        candidate = detect_langs(text)[0]
+    except (LangDetectException, IndexError):
+        return None
+    if candidate.prob < 0.80 or candidate.lang not in {"en", "fr"}:
+        return None
+    return candidate.lang
 
 
 def reconstruct_abstract(inverted: dict | None) -> str:
@@ -85,15 +93,17 @@ def search_openalex(query: str, year_min: int, year_max: int) -> list[dict]:
         source = (location.get("source") or {}).get("display_name") or "OpenAlex"
         best_oa = next((loc for loc in locations if loc.get("is_oa") and (loc.get("pdf_url") or loc.get("landing_page_url"))), None)
         doi = item.get("doi") or ""
+        title = item.get("title") or "Titre indisponible"
         abstract = reconstruct_abstract(item.get("abstract_inverted_index"))
+        language = detect_article_language(title, abstract)
         output.append({
-            "id": item.get("id", ""), "doi": doi, "title": item.get("title") or "Titre indisponible",
+            "id": item.get("id", ""), "doi": doi, "title": title,
             "authors": authors_openalex(item.get("authorships")), "year": item.get("publication_year"),
             "abstract": abstract, "source": source, "provider": "OpenAlex",
             "url": (best_oa or {}).get("landing_page_url") or doi or item.get("id"),
             "pdf_url": (best_oa or {}).get("pdf_url"), "is_open_access": bool((item.get("open_access") or {}).get("is_oa")),
             "cited_by_count": item.get("cited_by_count", 0), "type": item.get("type", "publication"),
-            "language": normalize_language(item.get("language")),
+            "language": language,
         })
     return output
 
@@ -121,14 +131,17 @@ def search_crossref(query: str, year_min: int, year_max: int) -> list[dict]:
             if name:
                 names.append(name)
         doi = item.get("DOI", "")
+        title = (item.get("title") or ["Titre indisponible"])[0]
+        abstract = clean_markup(item.get("abstract", ""))
+        language = detect_article_language(title, abstract)
         output.append({
             "id": doi or item.get("URL", ""), "doi": f"https://doi.org/{doi}" if doi else "",
-            "title": (item.get("title") or ["Titre indisponible"])[0], "authors": names, "year": year,
-            "abstract": clean_markup(item.get("abstract", "")),
+            "title": title, "authors": names, "year": year,
+            "abstract": abstract,
             "source": (item.get("container-title") or ["Crossref"])[0], "provider": "Crossref",
             "url": item.get("URL") or (f"https://doi.org/{doi}" if doi else ""), "pdf_url": None,
             "is_open_access": False, "cited_by_count": 0, "type": item.get("type", "publication"),
-            "language": normalize_language(item.get("language")),
+            "language": language,
         })
     return output
 
@@ -160,7 +173,7 @@ def search(
     if not search_query:
         raise HTTPException(status_code=422, detail="Saisissez un sujet ou des mots-clés.")
     results = search_openalex(search_query, year_min, year_max) if source == "openalex" else search_crossref(search_query, year_min, year_max)
-    results = [r for r in results if normalize_language(r.get("language")) in {"en", "fr"} and (r.get("year") is None or year_min <= int(r["year"]) <= year_max)]
+    results = [r for r in results if r.get("language") in {"en", "fr"} and (r.get("year") is None or year_min <= int(r["year"]) <= year_max)]
     seen = set()
     unique = []
     for result in results:

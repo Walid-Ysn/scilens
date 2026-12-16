@@ -12,6 +12,7 @@ export type Article = {
   is_open_access: boolean;
   cited_by_count?: number;
   type?: string;
+  language?: "en" | "fr";
 };
 
 export type SearchResponse = {
