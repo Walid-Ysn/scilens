@@ -56,6 +56,7 @@ export default function App() {
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryError, setSummaryError] = useState('');
   const [summaryOpen, setSummaryOpen] = useState(false);
+  const [summaryMode, setSummaryMode] = useState<'individual' | 'synthesis' | 'trends'>('individual');
 
   useEffect(() => { localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(0, 12))); }, [history]);
   useEffect(() => { if (!toast) return; const timer = window.setTimeout(() => setToast(''), 2600); return () => window.clearTimeout(timer); }, [toast]);
@@ -124,6 +125,7 @@ export default function App() {
 
   async function runSummary(articles: Article[], mode: 'individual' | 'synthesis' | 'trends') {
     if (!articles.length) return;
+    setSummaryMode(mode);
     setSummaryOpen(true); setSummaryLoading(true); setSummaryError(''); setSummary(null);
     setSummaryTitle(mode === 'individual' ? articles[0].title : mode === 'trends' ? `Tendances futures sur ${articles.length} articles` : `Synthèse de ${articles.length} articles`);
     try {
@@ -160,8 +162,8 @@ export default function App() {
         <div className="brand"><div className="brand-mark"><Library size={19} strokeWidth={2.2} /></div><span>SciLens</span><span className="brand-period">.</span></div>
         <div className="workspace-label">Espace personnel</div>
         <nav className="side-nav" aria-label="Navigation principale">
-          <button className={`nav-item ${activeNav === 'search' ? 'active' : ''}`} onClick={() => setActiveNav('search')}><Search size={17} /><span>Recherche</span><span className="nav-shortcut">⌘ K</span></button>
-          <button className={`nav-item ${activeNav === 'history' ? 'active' : ''}`} onClick={() => setActiveNav('history')}><History size={17} /><span>Historique</span>{history.length > 0 && <span className="nav-count">{history.length}</span>}</button>
+          <button className={`nav-item ${activeNav === 'search' ? 'active' : ''}`} aria-label="Recherche" title="Recherche" aria-current={activeNav === 'search' ? 'page' : undefined} onClick={() => setActiveNav('search')}><Search size={17} /><span>Recherche</span><span className="nav-shortcut">⌘ K</span></button>
+          <button className={`nav-item ${activeNav === 'history' ? 'active' : ''}`} aria-label="Historique" title="Historique" aria-current={activeNav === 'history' ? 'page' : undefined} onClick={() => setActiveNav('history')}><History size={17} /><span>Historique</span>{history.length > 0 && <span className="nav-count">{history.length}</span>}</button>
         </nav>
         <div className="sidebar-bottom"><div className="plan-card"><div className="plan-icon"><Library size={15} /></div><div><strong>Sources de recherche</strong><p>OpenAlex · Crossref</p></div></div><div className="profile-row"><div className="avatar">{authUser.email.slice(0, 1).toUpperCase()}</div><div className="profile-copy"><strong title={authUser.email}>{authUser.email}</strong><span>Compte connecté</span></div><button className="logout-button" onClick={logout} title="Se déconnecter" aria-label="Se déconnecter"><LogOut size={15} /></button></div></div>
       </aside>
@@ -211,7 +213,7 @@ export default function App() {
         </div>
       </main>
 
-      {summaryOpen && <div className="summary-overlay" role="presentation" onClick={() => setSummaryOpen(false)}><section className="summary-dialog" role="dialog" aria-modal="true" aria-labelledby="summary-title" onClick={(event) => event.stopPropagation()}><button className="summary-close" onClick={() => setSummaryOpen(false)} aria-label="Fermer">×</button><div className="section-kicker">ANALYSE DES PUBLICATIONS</div><h2 id="summary-title">{summaryTitle}</h2>{summaryLoading ? <p className="summary-loading">Analyse en cours…</p> : summaryError ? <div className="error-banner"><span>!</span>{summaryError}</div> : summary && <><p className="summary-basis">{summary.basis}</p><div className="summary-text">{summary.text}</div>{summary.references.length > 0 && <div className="summary-references"><strong>Articles utilisés</strong><ol>{summary.references.map((ref, index) => <li key={`${ref.doi || ref.url || ref.title || index}`}>{ref.url ? <a href={ref.url} target="_blank" rel="noreferrer">{ref.title || 'Publication'}</a> : ref.title || 'Publication'}</li>)}</ol></div>}</>}</section></div>}
+      {summaryOpen && <div className="summary-overlay" role="presentation" onClick={() => setSummaryOpen(false)}><section className="summary-dialog" role="dialog" aria-modal="true" aria-labelledby="summary-title" onClick={(event) => event.stopPropagation()}><button className="summary-close" onClick={() => setSummaryOpen(false)} aria-label="Fermer">×</button><div className="section-kicker">ANALYSE DES PUBLICATIONS</div><div className={`summary-mode ${summaryMode === 'trends' ? 'summary-mode-trends' : ''}`}>{summaryMode === 'trends' ? 'Tendance descriptive' : summaryMode === 'individual' ? 'Résumé d’un article' : 'Synthèse documentaire'}</div><h2 id="summary-title">{summaryTitle}</h2>{summaryMode === 'trends' && <p className="trend-caveat" role="note">Projection exploratoire fondée sur les articles retenus. Elle prolonge une tendance observée et ne constitue pas une prédiction validée.</p>}{summaryLoading ? <p className="summary-loading">Analyse en cours…</p> : summaryError ? <div className="error-banner"><span>!</span>{summaryError}</div> : summary && <><p className="summary-basis">{summary.basis}</p><div className="summary-text">{summary.text}</div>{summary.references.length > 0 && <div className="summary-references"><strong>Articles utilisés</strong><ol>{summary.references.map((ref, index) => <li key={`${ref.doi || ref.url || ref.title || index}`}>{ref.url ? <a href={ref.url} target="_blank" rel="noreferrer">{ref.title || 'Publication'}</a> : ref.title || 'Publication'}</li>)}</ol></div>}</>}</section></div>}
       {toast && <div className="toast-message"><CheckCircle2 size={15} />{toast}</div>}
     </div>
   );
