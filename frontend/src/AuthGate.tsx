@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { ArrowRight, BookOpen, LoaderCircle, LockKeyhole, Mail, Sparkles } from 'lucide-react';
+import { ArrowRight, BookOpen, LoaderCircle, LockKeyhole, Mail } from 'lucide-react';
 
 type AuthGateProps = {
   onAuthenticated: (token: string) => void;
@@ -49,8 +49,8 @@ export default function AuthGate({ onAuthenticated }: AuthGateProps) {
     <main className="auth-page">
       <section className="auth-card" aria-labelledby="auth-title">
         <div className="auth-brand"><div className="auth-brand-mark"><BookOpen size={20} /></div><span>SciLens<span className="auth-brand-period">.</span></span></div>
-        <div className="auth-eyebrow"><Sparkles size={13} /> RECHERCHE SCIENTIFIQUE</div>
-        <h1 id="auth-title">{registering ? 'Créer votre espace.' : 'Ravi de vous revoir.'}</h1>
+        <div className="auth-eyebrow">Recherche scientifique</div>
+        <h1 id="auth-title">{registering ? 'Créer votre espace SciLens' : 'Connexion à SciLens'}</h1>
         <p className="auth-intro">{registering ? 'Créez un compte pour explorer les publications et retrouver votre espace SciLens.' : 'Connectez-vous pour accéder à votre espace de recherche documentaire.'}</p>
 
         <form className="auth-form" onSubmit={submit}>
