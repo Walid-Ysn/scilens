@@ -9,3 +9,16 @@ __pycache__/
 !.env.example
 .pytest_cache/
 .DS_Store
+
+# Generated ML data; version deliberately with DVC once a remote is configured.
+data/raw/*.csv
+data/raw/*.parquet
+data/processed/*.csv
+data/processed/*.parquet
+data/mlflow/
+mlruns/
+mlflow.db
+backend/models/*.json
+.github/*
+!.github/workflows/
+.vscode/

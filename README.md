@@ -1,67 +1,112 @@
-# SciLens MVP\n\nPrototype francophone de recherche scientifique. Il interroge OpenAlex et affiche des publications réelles avec leur PDF en accès libre, filtrées par période. L’application ne génère aucun texte. L’historique est conservé dans le navigateur.\n\n## Architecture
+# SciLens MVP
 
-```mermaid
-flowchart TD
-    UI[Interface web] --> T[Traefik : API Gateway et load balancer]
-    T -->|/api| G[Service Gestion : FastAPI]
-    G -->|REST : HTTPX et aiobreaker| A[Service Analyse : FastAPI]
-    G --> DB[(PostgreSQL : données des demandes)]
-```
+SciLens est un prototype de recherche bibliographique. Il interroge OpenAlex ou Crossref, conserve uniquement les articles dont le titre et le résumé bibliographique sont détectés localement comme français ou anglais, et permet de résumer une notice, de synthétiser plusieurs résultats ou d’estimer des tendances descriptives. Le frontend est réalisé avec React/Vite; le backend Python est organisé en services FastAPI indépendants.
 
-| Besoin | Solution |
-| --- | --- |
-| Point d’entrée HTTP | Traefik |
-| Découverte de services | DNS interne de Docker Compose (`analyse`, `postgres`) |
-| Répartition de charge | Traefik devant 2 instances de `gestion` |
-| Appels entre services | `httpx.AsyncClient` |
-| Résilience | `aiobreaker` et délais d’attente HTTPX |
-| Configuration | Variables injectées par Compose, lues avec `pydantic-settings` |
+## Prérequis et démarrage
 
-Le service Gestion (`backend/gestion`) interroge les sources et enregistre les demandes. Le service Analyse (`backend/analyse`) filtre les publications (période, PDF, doublons) ; il n’est pas exposé à l’extérieur.
+- Docker Engine avec le plugin Docker Compose
+- Node.js 20+ et pnpm
 
-## Prérequis
+À la racine du dépôt, créez `.env` depuis `.env.example`, puis définissez au minimum `POSTGRES_PASSWORD` et `JWT_SECRET` (clé aléatoire d’au moins 32 caractères). En PowerShell :
 
-- Docker avec Docker Compose
-- Node.js 20+ et pnpm 11+
-
-## Démarrage local
-
-Démarrer le backend (Traefik, services et base) :
-
-```bash
+```powershell
+Copy-Item .env.example .env
+# Modifiez .env, puis :
 docker compose up --build -d
+docker compose ps
+Invoke-RestMethod http://localhost:8080/api/health
 ```
 
-Dans un autre terminal, démarrer le frontend :
+Le fichier actif est `compose.yaml`. L’API est exposée via Traefik sur `http://localhost:8080`. Dans un autre terminal :
 
-```bash
+```powershell
 pnpm install
 pnpm dev
 ```
 
-Ouvrir http://localhost:3000. Le proxy Vite transmet `/api` à Traefik sur le port 8000. Le tableau de bord Traefik est sur http://localhost:8080.
+Ouvrez `http://localhost:3000`. Pour arrêter les conteneurs : `docker compose down`. Le volume PostgreSQL est conservé; `docker compose down -v` supprime aussi les données.
 
-Pour changer la configuration, copier `.env.example` en `.env`.
+## Architecture
 
-## Vérifier l’architecture
+Le backend suit une architecture microservices : plusieurs services FastAPI distincts, déployables/réplicables indépendamment, communiquent par HTTP sur le réseau Docker privé. Traefik sert de point d’entrée.
 
-Répartition de charge (le champ `instance` alterne) :
+| Service | Responsabilité |
+| --- | --- |
+| `service-gestion` | API publique, validation, journalisation PostgreSQL et orchestration (2 instances par défaut derrière Traefik) |
+| `service-analyse` | Connecteurs OpenAlex/Crossref, filtre linguistique, résumés extractifs et estimation de tendances |
+| `service-auth` | Inscription, connexion, hachage Argon2 et émission/vérification de JWT |
+| `postgres` | Journal des paramètres de recherche |
+| `traefik` | Routage `/api/auth/*` vers auth et des autres routes `/api/*` vers gestion |
+
+La gestion appelle l’analyse via HTTPX, avec des délais configurables et un circuit breaker `aiobreaker`, en utilisant le DNS Compose; le réseau interne n’expose pas directement l’analyse. Traefik répartit les requêtes entre les instances (2 réplicas de gestion par défaut, modifiables avec `docker compose up --scale service-gestion=3`). Le diagramme détaillé est dans [architecture.md](architecture.md). Les exigences sont dans [requirements.md](requirements.md).
+
+## Authentification
+
+Le frontend possède un écran de connexion/inscription (`AuthGate`) et transmet le JWT dans l’en-tête `Authorization: Bearer`. Dans Compose, `AUTH_REQUIRED` vaut encore `false` par défaut pour ne pas bloquer les appels directs à l’API; mettez `AUTH_REQUIRED=true` pour exiger la vérification du jeton par la gestion. Les endpoints auth sont `/api/auth/register`, `/api/auth/login` et `/api/auth/me`.
+
+## Langues, résumés et tendances
+
+OpenAlex est préfiltré par langue, puis le service d’analyse vérifie localement le texte du titre et du résumé; Crossref est vérifié de la même façon, car sa métadonnée de langue est facultative. Le filtre est volontairement strict : texte suffisant (au moins 60 lettres), confiance de détection d’au moins 0,80, et code `en` ou `fr`. Les notices sans résumé exploitable sont écartées, donc le nombre de résultats peut être inférieur à la limite demandée.
+
+Les résumés individuels et la synthèse multi-articles sont extractifs et s’appuient sur les résumés bibliographiques fournis par les sources, pas sur les PDF. La tendance applique une régression linéaire aux nombres annuels de résultats et prolonge mécaniquement ce signal sur trois ans; c’est une estimation descriptive locale, non une prédiction validée ni un modèle entraîné. Elle dépend fortement de la requête, de la source, de la période et de l’échantillon.
+
+## Vérification
 
 ```bash
-curl http://localhost:8000/api/health
+pnpm build
+poetry -C backend install --with dev --with ml
+poetry -C backend run pytest -q
+docker compose config --quiet
 ```
 
-Demandes enregistrées :
+La CI GitHub Actions (`.github/workflows/ci.yml`) exécute ces mêmes contrôles. Le groupe Poetry `ml` est nécessaire pour les tests ML et pour MLflow.
 
-```bash
-docker compose exec postgres psql -U scilens -d scilens -c "SELECT * FROM demandes ORDER BY id DESC LIMIT 10"
+Le démarrage Docker intégré n’a pas été exécuté dans l’environnement de développement de ce correctif.
+
+## Première étape ML : construire un historique annuel réel
+
+Un collecteur expérimental est disponible dans `backend/ml_pipeline/collect_openalex_yearly.py`. Il demande à OpenAlex des comptages agrégés par année pour une requête réelle, avec son filtre de langues déclaré `en|fr`, puis écrit un CSV traçable. La récupération se fait à la demande : aucun jeu de données artificiel n’est utilisé ni commité. La clé OpenAlex est facultative pour les petits essais; pour un usage répété, la documentation officielle recommande une clé gratuite.
+
+Installer séparément les outils de préparation/modélisation, sans alourdir les conteneurs de l’application :
+
+```powershell
+poetry -C backend install --with ml
+# Facultatif, si une clé OpenAlex personnelle est configurée :
+$env:OPENALEX_API_KEY = "votre_clé"
+poetry -C backend run python -m ml_pipeline.collect_openalex_yearly `
+  --query "machine learning in medicine" --year-min 2010 --year-max 2025 `
+  --output ../data/raw/medical_ml_annual.csv
 ```
 
-Circuit breaker : arrêter l’analyse, lancer plusieurs recherches depuis l’interface (502 puis 503), puis relancer le service. Le circuit se referme après 30 secondes.
+**Limite importante :** `group_by` retourne des comptages fondés sur la langue déclarée par OpenAlex; ce n’est pas une validation locale des titres/résumés article par article comme dans le filtre de l’interface. Le CSV marque explicitement cette provenance. Une comparaison exploratoire peut mesurer les erreurs chronologiques sur ces agrégats, mais ne valide pas encore une prédiction fondée sur des textes tous confirmés FR/EN. Avant intégration au produit, il faudra qualifier cette limite ou récupérer et classifier les notices individuellement.
 
-```bash
-docker compose stop analyse
-docker compose start analyse
+Comparer le baseline naïf, la régression linéaire et la régression de Poisson avec validation walk-forward par horizons (sans mélange aléatoire des années) :
+
+```powershell
+poetry -C backend run python -m ml_pipeline.compare_models `
+  --input ../data/raw/intelligence_artificielle_2000_2025.csv `
+  --metrics-output ../data/raw/intelligence_artificielle_metrics.csv `
+  --backtest-output ../data/raw/intelligence_artificielle_backtest.csv `
+  --forecast-output ../data/raw/intelligence_artificielle_forecast.csv `
+  --minimum-training-years 10 --horizon 3
 ```
 
-## Fonctionnalités et limites du prototype\n\nSeules les publications disposant d’un PDF en accès libre sont affichées ; certains éditeurs peuvent néanmoins en bloquer l’ouverture. PostgreSQL enregistre les demandes, mais l’historique affiché dans l’interface reste stocké dans le navigateur.\n
+Pandas, scikit-learn et MLflow sont dans le groupe Poetry optionnel `ml`, non dans les dépendances installées par défaut dans les microservices.
+
+Suivi MLflow et version candidate (stockage SQLite local par défaut dans `data/mlflow/`, ignoré par Git) :
+
+```powershell
+poetry -C backend run python -m ml_pipeline.train_candidate `
+  --input ../data/raw/medical_ml_annual.csv `
+  --minimum-training-years 10 --horizon 3
+```
+
+La commande journalise les métriques et artefacts, puis enregistre le meilleur modèle comme version candidate (tag `promotion_status=candidate`, alias `candidate`). Promotion explicite : elle est séparée de l’entraînement et exporte un bundle JSON figé, sans scikit-learn, copié dans l’image Docker du backend (`backend/models/`).
+
+```powershell
+poetry -C backend run python -m ml_pipeline.promote_model `
+  --input ../data/raw/medical_ml_annual.csv --model linear_ols `
+  --bundle-output models/forecast_bundle.json
+```
+
+DVC attendra le choix d’un stockage distant pour les vrais fichiers de données. Prometheus/Grafana et Evidently restent la deuxième étape; Prefect/Kubeflow, Kubernetes/Terraform et Feast ne sont pas nécessaires au MVP actuel.
