@@ -4,7 +4,7 @@ export type Article = {
   title: string;
   authors: string[];
   year: number | null;
-  abstract: string;
+  abstract: string | null;
   source: string;
   provider: string;
   url: string;
@@ -28,4 +28,20 @@ export type SummaryResponse = {
   basis: string;
   text: string;
   references: Array<{ index?: number; title?: string; url?: string; doi?: string }>;
+};
+
+export type ForecastResponse = {
+  query: string;
+  model: string;
+  basis: string;
+  training: {
+    query: string;
+    source: string | null;
+    year_min: number | null;
+    year_max: number | null;
+    observations: number | null;
+    horizon: number;
+  };
+  forecast: Array<{ year: number; predicted_count: number }>;
+  warning: string;
 };

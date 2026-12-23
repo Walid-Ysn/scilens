@@ -5,6 +5,7 @@ SciLens est un prototype de recherche bibliographique. Il interroge OpenAlex ou 
 ## Prérequis et démarrage
 
 - Docker Engine avec le plugin Docker Compose
+- Terraform 1.5 ou plus récent
 - Node.js 20+ et pnpm
 
 À la racine du dépôt, créez `.env` depuis `.env.example`, puis définissez au minimum `POSTGRES_PASSWORD` et `JWT_SECRET` (clé aléatoire d’au moins 32 caractères). En PowerShell :
@@ -12,10 +13,15 @@ SciLens est un prototype de recherche bibliographique. Il interroge OpenAlex ou 
 ```powershell
 Copy-Item .env.example .env
 # Modifiez .env, puis :
+$env:DOCKER_HOST = "npipe:////./pipe/docker_engine"
+terraform -chdir=infra/terraform init
+terraform -chdir=infra/terraform apply
 docker compose up --build -d
 docker compose ps
 Invoke-RestMethod http://localhost:8080/api/health
 ```
+
+Le réseau Docker `scilens` et les volumes (PostgreSQL, Prometheus, Grafana) sont créés par Terraform; Compose les utilise comme ressources externes. Voir `infra/terraform/README.md`.
 
 Le fichier actif est `compose.yaml`. L’API est exposée via Traefik sur `http://localhost:8080`. Dans un autre terminal :
 
@@ -36,6 +42,8 @@ Le backend suit une architecture microservices : plusieurs services FastAPI dist
 | `service-analyse` | Connecteurs OpenAlex/Crossref, filtre linguistique, résumés extractifs et estimation de tendances |
 | `service-auth` | Inscription, connexion, hachage Argon2 et émission/vérification de JWT |
 | `postgres` | Journal des paramètres de recherche |
+| `prometheus` | Collecte les métriques des services FastAPI et de Traefik sur le réseau privé |
+| `grafana` | Tableaux de bord Grafana sur `http://localhost:3001`, source Prometheus provisionnée |
 | `traefik` | Routage `/api/auth/*` vers auth et des autres routes `/api/*` vers gestion |
 
 La gestion appelle l’analyse via HTTPX, avec des délais configurables et un circuit breaker `aiobreaker`, en utilisant le DNS Compose; le réseau interne n’expose pas directement l’analyse. Traefik répartit les requêtes entre les instances (2 réplicas de gestion par défaut, modifiables avec `docker compose up --scale service-gestion=3`). Le diagramme détaillé est dans [architecture.md](architecture.md). Les exigences sont dans [requirements.md](requirements.md).
@@ -50,6 +58,8 @@ OpenAlex est préfiltré par langue, puis le service d’analyse vérifie locale
 
 Les résumés individuels et la synthèse multi-articles sont extractifs et s’appuient sur les résumés bibliographiques fournis par les sources, pas sur les PDF. La tendance applique une régression linéaire aux nombres annuels de résultats et prolonge mécaniquement ce signal sur trois ans; c’est une estimation descriptive locale, non une prédiction validée ni un modèle entraîné. Elle dépend fortement de la requête, de la source, de la période et de l’échantillon.
 
+Le bouton « Prédiction » de l’interface appelle `POST /api/forecast`. L’endpoint charge le bundle ML figé (`backend/models/forecast_bundle.json`, chemin réglable par `FORECAST_BUNDLE_PATH`). Si la requête affichée correspond à la requête d’entraînement du bundle, il utilise directement le modèle figé. Pour toute autre requête, il récupère les comptages annuels OpenAlex de cette requête sur la même période, ajuste le même type de modèle, puis renvoie le nombre annuel de publications prédit. Sans bundle, il répond 503 ; si OpenAlex est indisponible, il répond 502 avec un message explicite.
+
 ## Vérification
 
 ```bash
@@ -57,11 +67,16 @@ pnpm build
 poetry -C backend install --with dev --with ml
 poetry -C backend run pytest -q
 docker compose config --quiet
+terraform -chdir=infra/terraform fmt -check
+terraform -chdir=infra/terraform init -backend=false
+terraform -chdir=infra/terraform validate
 ```
 
 La CI GitHub Actions (`.github/workflows/ci.yml`) exécute ces mêmes contrôles. Le groupe Poetry `ml` est nécessaire pour les tests ML et pour MLflow.
 
-Le démarrage Docker intégré n’a pas été exécuté dans l’environnement de développement de ce correctif.
+## Supervision (Prometheus et Grafana)
+
+Chaque service FastAPI expose ses métriques Prometheus sur `/metrics` (réseau privé uniquement, via `prometheus-fastapi-instrumentator`). Prometheus collecte ces métriques et celles de Traefik. Grafana démarre avec la source Prometheus et le tableau de bord « SciLens — Vue d’ensemble » déjà provisionnés : `http://localhost:3001`. Les identifiants viennent de `GRAFANA_ADMIN_USER` et `GRAFANA_ADMIN_PASSWORD` (`admin` / `admin` par défaut dans Compose, à changer dans `.env`). Prometheus n’est pas publié sur l’hôte; il reste joignable par Grafana via le réseau Docker.
 
 ## Première étape ML : construire un historique annuel réel
 
@@ -109,4 +124,4 @@ poetry -C backend run python -m ml_pipeline.promote_model `
   --bundle-output models/forecast_bundle.json
 ```
 
-DVC attendra le choix d’un stockage distant pour les vrais fichiers de données. Prometheus/Grafana et Evidently restent la deuxième étape; Prefect/Kubeflow, Kubernetes/Terraform et Feast ne sont pas nécessaires au MVP actuel.
+DVC attendra le choix d’un stockage distant pour les vrais fichiers de données. Prometheus et Grafana sont intégrés (collecte des métriques et tableau de bord); Evidently reste la deuxième étape. Le réseau et les volumes Docker locaux sont décrits avec Terraform dans `infra/terraform`. Prefect/Kubeflow, Kubernetes et Feast ne sont pas nécessaires au MVP actuel.

@@ -17,6 +17,7 @@ email-validator = "^2.2.0"
 pwdlib = { version = "^0.2.1", extras = ["argon2"] }
 pyjwt = "^2.10.1"
 langdetect = "1.0.9"
+prometheus-fastapi-instrumentator = "^8.1.1"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.4.1"

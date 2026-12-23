@@ -2,16 +2,19 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 from collections import Counter
 from collections import defaultdict
-from math import sqrt
+from math import exp, log, sqrt
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query
 from langdetect import DetectorFactory, LangDetectException, detect_langs
+from prometheus_fastapi_instrumentator import Instrumentator
 from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -23,10 +26,13 @@ class Settings(BaseSettings):
     openalex_api_url: str = "https://api.openalex.org/works"
     crossref_api_url: str = "https://api.crossref.org/works"
     source_timeout_seconds: float = Field(default=15.0, gt=0, le=60)
+    forecast_bundle_path: Path = Path(__file__).resolve().parents[1] / "models" / "forecast_bundle.json"
+    openalex_api_key: str | None = None
 
 
 settings = Settings()
 app = FastAPI(title=f"SciLens — {settings.service_name}", version="0.2.0", description="Recherche scientifique et synthèses bibliographiques.")
+Instrumentator().instrument(app).expose(app, endpoint="/metrics", include_in_schema=False)
 
 DOMAINS = {
     "ai": "Intelligence artificielle",
@@ -40,15 +46,23 @@ DOMAINS = {
 STOPWORDS = set("the and for with from this that into using based study studies article research results method methods we our their they these those are was were have has can may show shows found findings about between among through over under than then also not but les des une dans pour avec par sur aux cette cet ces qui que est sont leur leurs cette étude études résultats résultat méthode méthodes nous notre leurs été entre dans comme plus moins selon ainsi aussi peut peuvent article articles recherche de du la le un une et en au aux d l".split())
 
 
-def fetch_json(url: str) -> dict:
+def fetch_json(url: str, attempts: int = 1) -> dict:
     request = urllib.request.Request(url, headers={"User-Agent": "SciLensMVP/0.1 (educational literature search)"})
-    try:
-        with urllib.request.urlopen(request, timeout=settings.source_timeout_seconds) as response:
-            return json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        raise HTTPException(status_code=502, detail=f"La source documentaire a répondu avec le code {exc.code}.") from exc
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
-        raise HTTPException(status_code=502, detail="La source est momentanément indisponible. Réessayez dans quelques instants.") from exc
+    for attempt in range(attempts):
+        retry = attempt + 1 < attempts
+        try:
+            with urllib.request.urlopen(request, timeout=settings.source_timeout_seconds) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            if retry and exc.code in {429, 503}:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            raise HTTPException(status_code=502, detail=f"La source documentaire a répondu avec le code {exc.code}.") from exc
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            if retry:
+                time.sleep(1.0 * (attempt + 1))
+                continue
+            raise HTTPException(status_code=502, detail="La source est momentanément indisponible. Réessayez dans quelques instants.") from exc
 
 
 def detect_article_language(title: str, abstract: str) -> str | None:
@@ -79,14 +93,31 @@ def authors_openalex(authorships: list[dict] | None) -> list[str]:
     return [a.get("author", {}).get("display_name", "") for a in (authorships or []) if a.get("author", {}).get("display_name")][:8]
 
 
-def search_openalex(query: str, year_min: int, year_max: int) -> list[dict]:
+def search_openalex(
+    query: str,
+    year_min: int | None = None,
+    year_max: int | None = None,
+    *,
+    limit: int = 50,
+    year: int | None = None,
+    open_access_only: bool = False,
+    attempts: int = 3,
+) -> list[dict]:
+    filters = []
+    if year is not None:
+        filters.append(f"publication_year:{int(year)}")
+    elif year_min is not None and year_max is not None:
+        filters.append(f"from_publication_date:{int(year_min)}-01-01,to_publication_date:{int(year_max)}-12-31")
+    filters.append("language:en|fr")
+    if open_access_only:
+        filters.append("is_oa:true")
     params = urllib.parse.urlencode({
         "search": query,
-        "filter": f"from_publication_date:{year_min}-01-01,to_publication_date:{year_max}-12-31,language:en|fr",
-        "per_page": 50,
+        "filter": ",".join(filters),
+        "per_page": max(1, min(int(limit), 200)),
         "sort": "relevance_score:desc",
     })
-    payload = fetch_json(f"{settings.openalex_api_url}?{params}")
+    payload = fetch_json(f"{settings.openalex_api_url}?{params}", attempts=attempts)
     output = []
     for item in payload.get("results", []):
         locations = item.get("locations") or []
@@ -95,8 +126,8 @@ def search_openalex(query: str, year_min: int, year_max: int) -> list[dict]:
         best_oa = next((loc for loc in locations if loc.get("is_oa") and (loc.get("pdf_url") or loc.get("landing_page_url"))), None)
         doi = item.get("doi") or ""
         title = item.get("title") or "Titre indisponible"
-        abstract = reconstruct_abstract(item.get("abstract_inverted_index"))
-        language = detect_article_language(title, abstract)
+        abstract = reconstruct_abstract(item.get("abstract_inverted_index")) or None
+        language = detect_article_language(title, abstract or "")
         output.append({
             "id": item.get("id", ""), "doi": doi, "title": title,
             "authors": authors_openalex(item.get("authorships")), "year": item.get("publication_year"),
@@ -119,7 +150,7 @@ def search_crossref(query: str, year_min: int, year_max: int) -> list[dict]:
         "query.bibliographic": query,
         "filter": f"from-pub-date:{year_min}-01-01,until-pub-date:{year_max}-12-31",
         "rows": 50,
-        "select": "DOI,title,author,published,container-title,abstract,URL,type,language",
+        "select": "DOI,title,author,published,container-title,abstract,URL,type",
     })
     payload = fetch_json(f"{settings.crossref_api_url}?{params}")
     output = []
@@ -163,17 +194,27 @@ def search(
     domain: str = "ai",
     year_min: int = Query(default=2018, ge=1900, le=2035),
     year_max: int = Query(default=2026, ge=1900, le=2035),
+    year: int | None = Query(default=None, ge=1900, le=2035),
+    open_access_only: bool = False,
     source: Literal["openalex", "crossref"] = "openalex",
     limit: int = Query(default=10, ge=1, le=50),
 ) -> dict:
     if year_min > year_max:
         raise HTTPException(status_code=422, detail="L’année minimale doit être inférieure ou égale à l’année maximale.")
+    if year is not None:
+        year_min = year_max = year
     if domain not in DOMAINS:
         raise HTTPException(status_code=422, detail="Domaine inconnu.")
     search_query = q.strip()
     if not search_query:
         raise HTTPException(status_code=422, detail="Saisissez un sujet ou des mots-clés.")
-    results = search_openalex(search_query, year_min, year_max) if source == "openalex" else search_crossref(search_query, year_min, year_max)
+    results = (
+        search_openalex(
+            search_query, year_min, year_max, limit=limit, year=year, open_access_only=open_access_only,
+        )
+        if source == "openalex"
+        else search_crossref(search_query, year_min, year_max)
+    )
     results = [r for r in results if r.get("language") in {"en", "fr"} and (r.get("year") is None or year_min <= int(r["year"]) <= year_max)]
     seen = set()
     unique = []
@@ -183,6 +224,189 @@ def search(
             seen.add(key)
             unique.append(result)
     return {"query": search_query, "domain": domain, "source": source, "total": len(unique), "limit": limit, "results": unique[:limit]}
+
+
+class ForecastRequest(BaseModel):
+    query: str = Field(min_length=2, max_length=240)
+
+
+def _normalize_query(value: str) -> str:
+    return " ".join(value.split()).casefold()
+
+
+def fetch_openalex_yearly_counts(query: str, year_min: int, year_max: int) -> list[tuple[int, int]]:
+    """Return yearly OpenAlex counts for any query, one entry per year with zeros filled."""
+    params: dict[str, str | int] = {
+        "search": query,
+        "filter": f"publication_year:{year_min}-{year_max},language:en|fr",
+        "group_by": "publication_year",
+        "per_page": 200,
+    }
+    if settings.openalex_api_key:
+        params["api_key"] = settings.openalex_api_key
+    payload = fetch_json(f"{settings.openalex_api_url}?{urllib.parse.urlencode(params)}", attempts=3)
+    grouped = payload.get("group_by") if isinstance(payload, dict) else None
+    if not isinstance(grouped, list):
+        raise HTTPException(status_code=502, detail="Réponse OpenAlex inattendue : comptages annuels absents.")
+    counts = {year: 0 for year in range(year_min, year_max + 1)}
+    for bucket in grouped:
+        try:
+            year = int(bucket["key"])
+            count = int(bucket["count"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if year in counts and count >= 0:
+            counts[year] = count
+    return [(year, counts[year]) for year in sorted(counts)]
+
+
+def fit_frozen_model(kind: str, years: list[int], counts: list[int]) -> dict:
+    """Fit the bundle model family on an annual count series, without sklearn."""
+    n = len(years)
+    mean_x = sum(years) / n
+    mean_y = sum(counts) / n
+    if kind == "last_value":
+        return {"type": "last_value", "constant": float(counts[-1])}
+    if kind == "linear_ols":
+        denom = sum((x - mean_x) ** 2 for x in years)
+        coef = sum((x - mean_x) * (y - mean_y) for x, y in zip(years, counts)) / denom if denom else 0.0
+        return {"type": "linear_ols", "coef": coef, "intercept": mean_y - coef * mean_x}
+    if kind == "poisson_regressor":
+        scale = sqrt(sum((x - mean_x) ** 2 for x in years) / n) or 1.0
+        z = [(x - mean_x) / scale for x in years]
+        intercept = log(max(mean_y, 1e-6))
+        coef = 0.0
+        alpha = 0.1
+        for _ in range(1000):
+            g0 = g1 = h00 = h01 = h11 = 0.0
+            for zi, yi in zip(z, counts):
+                mu = exp(max(-50.0, min(50.0, intercept + coef * zi)))
+                g0 += mu - yi
+                g1 += (mu - yi) * zi
+                h00 += mu
+                h01 += mu * zi
+                h11 += mu * zi * zi
+            g1 += alpha * coef
+            h11 += alpha
+            det = h00 * h11 - h01 * h01
+            if det <= 1e-12:
+                break
+            step0 = (h11 * g0 - h01 * g1) / det
+            step1 = (-h01 * g0 + h00 * g1) / det
+            intercept -= step0
+            coef -= step1
+            if abs(step0) + abs(step1) < 1e-9:
+                break
+        return {"type": "poisson_regressor", "scaler_mean": mean_x, "scaler_scale": scale, "coef": coef, "intercept": intercept}
+    raise ValueError(f"Type de modèle figé inconnu : {kind}")
+
+
+def predict_from_frozen_bundle(bundle: dict, year: int) -> float:
+    """Compute an annual count from a frozen JSON bundle without sklearn."""
+    model = bundle.get("model") or {}
+    kind = model.get("type")
+    if kind == "last_value":
+        value = float(model["constant"])
+    elif kind == "linear_ols":
+        value = float(model["coef"]) * year + float(model["intercept"])
+    elif kind == "poisson_regressor":
+        scaled = (year - float(model["scaler_mean"])) / float(model["scaler_scale"])
+        value = exp(float(model["intercept"]) + float(model["coef"]) * scaled)
+    else:
+        raise ValueError(f"Type de modèle figé inconnu : {kind}")
+    return max(0.0, value)
+
+
+def load_forecast_bundle() -> dict:
+    path = Path(settings.forecast_bundle_path)
+    if not path.is_file():
+        raise HTTPException(status_code=503, detail="Aucun bundle ML figé n’est disponible. Générez-le avec ml_pipeline.promote_model avant le démarrage du service.")
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=503, detail="Le bundle ML figé est illisible.") from exc
+
+
+MODEL_LABELS = {
+    "last_value": "dernière valeur observée",
+    "linear_ols": "régression linéaire",
+    "poisson_regressor": "régression de Poisson",
+}
+
+
+@app.post("/api/forecast")
+def forecast(body: ForecastRequest) -> dict:
+    query = body.query.strip()
+    bundle = load_forecast_bundle()
+    training = bundle.get("training") or {}
+    trained_query = str(training.get("query") or "")
+    frozen_model = bundle.get("model") or {}
+    model = str(bundle.get("model_name") or frozen_model.get("type") or "inconnu")
+    kind = str(frozen_model.get("type") or model)
+    horizon = max(1, int(training.get("horizon", 3)))
+    warning = str(bundle.get("warning") or "Extrapolation indicative, sans intervalle d’incertitude.")
+    if _normalize_query(query) == _normalize_query(trained_query):
+        try:
+            last_year = int(training["year_max"])
+            rows = [
+                {"year": year, "predicted_count": round(predict_from_frozen_bundle(bundle, year), 1)}
+                for year in range(last_year + 1, last_year + horizon + 1)
+            ]
+        except (KeyError, TypeError, ValueError, ZeroDivisionError) as exc:
+            raise HTTPException(status_code=503, detail="Le bundle ML figé est incomplet ou invalide.") from exc
+        basis = (
+            f"Prédiction issue du bundle ML figé « {model} » ({MODEL_LABELS.get(model, model)}), "
+            f"entraîné sur la requête « {trained_query} » "
+            f"({training.get('year_min')}–{training.get('year_max')}, {training.get('observations')} années, source {training.get('source')})."
+        )
+        used_training = {
+            "query": trained_query,
+            "source": training.get("source"),
+            "year_min": training.get("year_min"),
+            "year_max": training.get("year_max"),
+            "observations": training.get("observations"),
+            "horizon": horizon,
+        }
+    else:
+        try:
+            first_year = int(training["year_min"])
+            last_year = int(training["year_max"])
+            if last_year <= first_year:
+                raise ValueError("plage d’entraînement trop courte")
+        except (KeyError, TypeError, ValueError) as exc:
+            raise HTTPException(status_code=503, detail="Le bundle ML figé est incomplet ou invalide.") from exc
+        series = fetch_openalex_yearly_counts(query, first_year, last_year)
+        years = [year for year, _ in series]
+        counts = [count for _, count in series]
+        try:
+            fitted = fit_frozen_model(kind, years, counts)
+            rows = [
+                {"year": year, "predicted_count": round(predict_from_frozen_bundle({"model": fitted}, year), 1)}
+                for year in range(last_year + 1, last_year + horizon + 1)
+            ]
+        except (ValueError, TypeError, ZeroDivisionError) as exc:
+            raise HTTPException(status_code=503, detail="Impossible d’ajuster le modèle pour cette requête.") from exc
+        basis = (
+            f"Prédiction issue du modèle « {model} » ({MODEL_LABELS.get(model, model)}), "
+            f"ajusté sur les comptages annuels OpenAlex de la requête « {query} » "
+            f"({first_year}–{last_year}, {len(years)} années, langue déclarée en/fr)."
+        )
+        used_training = {
+            "query": query,
+            "source": "OpenAlex",
+            "year_min": first_year,
+            "year_max": last_year,
+            "observations": len(years),
+            "horizon": horizon,
+        }
+    return {
+        "query": query,
+        "model": model,
+        "basis": basis,
+        "training": used_training,
+        "forecast": rows,
+        "warning": warning,
+    }
 
 
 class SummaryRequest(BaseModel):

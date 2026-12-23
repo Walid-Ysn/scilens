@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ArrowDownUp, ArrowRight, ArrowUpRight, BookOpen, Check, CheckCircle2, Clock3, ExternalLink, FileText, Filter, History, Library, LoaderCircle, LogOut, Search, X } from 'lucide-react';
 import AuthGate from './AuthGate';
-import type { Article, SearchResponse, SummaryResponse } from './types';
+import type { Article, ForecastResponse, SearchResponse, SummaryResponse } from './types';
 
 type SavedSearch = { id: string; query: string; domain: string; yearMin: number; yearMax: number; count: number; savedAt: string; articles: Article[] };
 type AuthUser = { id: string; email: string };
@@ -56,7 +56,8 @@ export default function App() {
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryError, setSummaryError] = useState('');
   const [summaryOpen, setSummaryOpen] = useState(false);
-  const [summaryMode, setSummaryMode] = useState<'individual' | 'synthesis' | 'trends'>('individual');
+  const [summaryMode, setSummaryMode] = useState<'individual' | 'synthesis' | 'trends' | 'forecast'>('individual');
+  const [forecast, setForecast] = useState<ForecastResponse | null>(null);
 
   useEffect(() => { localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(0, 12))); }, [history]);
   useEffect(() => { if (!toast) return; const timer = window.setTimeout(() => setToast(''), 2600); return () => window.clearTimeout(timer); }, [toast]);
@@ -126,7 +127,7 @@ export default function App() {
   async function runSummary(articles: Article[], mode: 'individual' | 'synthesis' | 'trends') {
     if (!articles.length) return;
     setSummaryMode(mode);
-    setSummaryOpen(true); setSummaryLoading(true); setSummaryError(''); setSummary(null);
+    setSummaryOpen(true); setSummaryLoading(true); setSummaryError(''); setSummary(null); setForecast(null);
     setSummaryTitle(mode === 'individual' ? articles[0].title : mode === 'trends' ? `Tendances futures sur ${articles.length} articles` : `Synthèse de ${articles.length} articles`);
     try {
       const response = await fetch('/api/summarize', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` }, body: JSON.stringify({ articles, mode }) });
@@ -136,6 +137,23 @@ export default function App() {
         throw new Error(typeof payload.detail === 'string' ? payload.detail : 'Impossible de générer l’analyse.');
       }
       setSummary(payload as unknown as SummaryResponse);
+    } catch (err) { setSummaryError(err instanceof Error ? err.message : 'Une erreur est survenue.'); }
+    finally { setSummaryLoading(false); }
+  }
+
+  async function runForecast() {
+    if (!activeQuery) return;
+    setSummaryMode('forecast');
+    setSummaryOpen(true); setSummaryLoading(true); setSummaryError(''); setSummary(null); setForecast(null);
+    setSummaryTitle(`Prédiction pour « ${activeQuery} »`);
+    try {
+      const response = await fetch('/api/forecast', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` }, body: JSON.stringify({ query: activeQuery }) });
+      const payload = await parseApiResponse(response);
+      if (!response.ok) {
+        if (response.status === 401) logout();
+        throw new Error(typeof payload.detail === 'string' ? payload.detail : 'Impossible de générer la prédiction.');
+      }
+      setForecast(payload as unknown as ForecastResponse);
     } catch (err) { setSummaryError(err instanceof Error ? err.message : 'Une erreur est survenue.'); }
     finally { setSummaryLoading(false); }
   }
@@ -200,7 +218,7 @@ export default function App() {
 
               {activeQuery ? (
                 <section className="results-section">
-                  <div className="results-heading"><div><div className="section-kicker">Résultats de recherche</div><h2>Publications <span>pour « {activeQuery} »</span></h2><p className="results-meta">{results.length} articles affichés · {DOMAIN_NAMES[domain]} · {yearMin}–{yearMax} · via {source === 'openalex' ? 'OpenAlex' : 'Crossref'}</p></div><div className="results-actions">{results.length > 0 && <><button className="analysis-button" onClick={() => runSummary(analysisArticles, 'synthesis')}>Synthèse {selectedArticles.length ? `(${selectedArticles.length})` : 'complète'}</button><button className="analysis-button accent" onClick={() => runSummary(analysisArticles, 'trends')}>Tendances futures</button></>}<label className="sort-select"><ArrowDownUp size={14} /><select value={sort} onChange={(event) => setSort(event.target.value)}><option value="relevance">Meilleurs articles</option><option value="year">Plus récentes</option><option value="citations">Plus citées</option></select></label></div></div>
+                  <div className="results-heading"><div><div className="section-kicker">Résultats de recherche</div><h2>Publications <span>pour « {activeQuery} »</span></h2><p className="results-meta">{results.length} articles affichés · {DOMAIN_NAMES[domain]} · {yearMin}–{yearMax} · via {source === 'openalex' ? 'OpenAlex' : 'Crossref'}</p></div><div className="results-actions">{results.length > 0 && <><button className="analysis-button" onClick={() => runSummary(analysisArticles, 'synthesis')}>Synthèse {selectedArticles.length ? `(${selectedArticles.length})` : 'complète'}</button><button className="analysis-button accent" onClick={() => runSummary(analysisArticles, 'trends')}>Tendances futures</button><button className="analysis-button" onClick={runForecast}>Prédiction</button></>}<label className="sort-select"><ArrowDownUp size={14} /><select value={sort} onChange={(event) => setSort(event.target.value)}><option value="relevance">Meilleurs articles</option><option value="year">Plus récentes</option><option value="citations">Plus citées</option></select></label></div></div>
                   {loading ? <div className="loading-state"><LoaderCircle className="spin" size={23} /><span>Recherche dans les publications…</span></div> : results.length === 0 ? <div className="empty-card compact"><div className="empty-icon"><Search size={21} /></div><h2>Aucun résultat pour cette requête</h2><p>Essayez d’autres mots-clés, élargissez la période ou changez de source.</p></div> : <div className="article-list">{sortedResults.map((article, index) => <article className="article-card" key={article.id || article.doi || index}><div className="article-topline"><label className="article-select" title="Inclure dans la synthèse"><input type="checkbox" checked={selectedIds.includes(article.id || article.doi || String(index))} onChange={() => toggleSelected(article.id || article.doi || String(index))} aria-label={`Sélectionner ${article.title}`} /></label><span className="article-type"><FileText size={13} /> {article.type?.replaceAll('-', ' ') || 'Publication'}{article.language && <span className="language-badge">{article.language.toUpperCase()}</span>}</span><span className="article-source">{article.provider} <span>·</span> {article.source}</span></div><div className="article-main"><div className="article-content"><h3>{article.title}</h3><div className="article-byline">{article.authors.length ? article.authors.slice(0, 4).join(', ') + (article.authors.length > 4 ? ' et al.' : '') : 'Auteurs non renseignés'}<span className="meta-dot">·</span><strong>{article.year || 'Année inconnue'}</strong>{article.cited_by_count ? <><span className="meta-dot">·</span>{article.cited_by_count.toLocaleString('fr-FR')} citations</> : null}</div>{article.abstract ? <p className="article-abstract">{article.abstract.length > 365 ? `${article.abstract.slice(0, 365).trim()}…` : article.abstract}</p> : <p className="article-abstract muted">Aucun résumé bibliographique fourni dans cette notice.</p>}<div className="article-footer"><div className="article-tags">{article.is_open_access && <span className="access-tag"><CheckCircle2 size={12} /> Accès ouvert</span>}{article.doi && <span className="doi-tag">DOI disponible</span>}</div><div className="article-buttons"><button className="link-action summary-action" onClick={() => runSummary([article], 'individual')}>Résumer</button>{article.pdf_url && <a className="link-action pdf-action" href={article.pdf_url} target="_blank" rel="noreferrer"><FileText size={13} /> Ouvrir le PDF</a>}{article.url && <a className="link-action" href={article.url} target="_blank" rel="noreferrer">Voir l’article <ExternalLink size={13} /></a>}</div></div></div></div></article>)}</div>}
                   <div className="source-footnote"><span className="source-dot" /> Données bibliographiques fournies par {source === 'openalex' ? 'OpenAlex' : 'Crossref'}. Les PDF sont les fichiers des éditeurs et des archives ouvertes.</div>
                 </section>
@@ -213,7 +231,7 @@ export default function App() {
         </div>
       </main>
 
-      {summaryOpen && <div className="summary-overlay" role="presentation" onClick={() => setSummaryOpen(false)}><section className="summary-dialog" role="dialog" aria-modal="true" aria-labelledby="summary-title" onClick={(event) => event.stopPropagation()}><button className="summary-close" onClick={() => setSummaryOpen(false)} aria-label="Fermer">×</button><div className="section-kicker">ANALYSE DES PUBLICATIONS</div><div className={`summary-mode ${summaryMode === 'trends' ? 'summary-mode-trends' : ''}`}>{summaryMode === 'trends' ? 'Tendance descriptive' : summaryMode === 'individual' ? 'Résumé d’un article' : 'Synthèse documentaire'}</div><h2 id="summary-title">{summaryTitle}</h2>{summaryMode === 'trends' && <p className="trend-caveat" role="note">Projection exploratoire fondée sur les articles retenus. Elle prolonge une tendance observée et ne constitue pas une prédiction validée.</p>}{summaryLoading ? <p className="summary-loading">Analyse en cours…</p> : summaryError ? <div className="error-banner"><span>!</span>{summaryError}</div> : summary && <><p className="summary-basis">{summary.basis}</p><div className="summary-text">{summary.text}</div>{summary.references.length > 0 && <div className="summary-references"><strong>Articles utilisés</strong><ol>{summary.references.map((ref, index) => <li key={`${ref.doi || ref.url || ref.title || index}`}>{ref.url ? <a href={ref.url} target="_blank" rel="noreferrer">{ref.title || 'Publication'}</a> : ref.title || 'Publication'}</li>)}</ol></div>}</>}</section></div>}
+      {summaryOpen && <div className="summary-overlay" role="presentation" onClick={() => setSummaryOpen(false)}><section className="summary-dialog" role="dialog" aria-modal="true" aria-labelledby="summary-title" onClick={(event) => event.stopPropagation()}><button className="summary-close" onClick={() => setSummaryOpen(false)} aria-label="Fermer">×</button><div className="section-kicker">ANALYSE DES PUBLICATIONS</div><div className={`summary-mode ${summaryMode === 'trends' || summaryMode === 'forecast' ? 'summary-mode-trends' : ''}`}>{summaryMode === 'trends' ? 'Tendance descriptive' : summaryMode === 'forecast' ? 'Prédiction ML' : summaryMode === 'individual' ? 'Résumé d’un article' : 'Synthèse documentaire'}</div><h2 id="summary-title">{summaryTitle}</h2>{summaryMode === 'trends' && <p className="trend-caveat" role="note">Projection exploratoire fondée sur les articles retenus. Elle prolonge une tendance observée et ne constitue pas une prédiction validée.</p>}{summaryLoading ? <p className="summary-loading">Analyse en cours…</p> : summaryError ? <div className="error-banner"><span>!</span>{summaryError}</div> : summaryMode === 'forecast' ? forecast && <><p className="summary-basis">{forecast.basis}</p><div className="forecast-list">{forecast.forecast.map((item) => <div className="forecast-row" key={item.year}><span>{item.year}</span><strong>{item.predicted_count.toLocaleString('fr-FR')} publication(s) estimée(s)</strong></div>)}</div><p className="trend-caveat" role="note">{forecast.warning}</p></> : summary && <><p className="summary-basis">{summary.basis}</p><div className="summary-text">{summary.text}</div>{summary.references.length > 0 && <div className="summary-references"><strong>Articles utilisés</strong><ol>{summary.references.map((ref, index) => <li key={`${ref.doi || ref.url || ref.title || index}`}>{ref.url ? <a href={ref.url} target="_blank" rel="noreferrer">{ref.title || 'Publication'}</a> : ref.title || 'Publication'}</li>)}</ol></div>}</>}</section></div>}
       {toast && <div className="toast-message"><CheckCircle2 size={15} />{toast}</div>}
     </div>
   );

@@ -22,7 +22,8 @@
 
 - Traefik est le point d’entrée; les services FastAPI séparés sont gestion, analyse et auth. La gestion délègue à l’analyse par HTTPX et peut vérifier les JWT avec auth. Docker Compose fournit réseau privé, DNS, PostgreSQL et volume persistant.
 - Valider les paramètres, fournir des erreurs HTTP compréhensibles, protéger les secrets par variables d’environnement et ne pas commiter de secrets.
-- Maintenir des tests automatiques pour validation de recherche, flux interservices, JWT et détection des langues; tester le build frontend. Le déploiement complet se fait par Docker Compose.
+- Maintenir des tests automatiques pour validation de recherche, flux interservices, JWT et détection des langues; tester le build frontend. Le déploiement complet se fait par Docker Compose, après création du réseau et des volumes par Terraform (`infra/terraform`).
+- Superviser les services : chaque service FastAPI expose `/metrics`, Prometheus collecte ces métriques et celles de Traefik, Grafana affiche un tableau de bord provisionné.
 
 ## Préparation progressive du volet ML
 
@@ -30,4 +31,4 @@
 - Pandas et scikit-learn sont isolés dans le groupe Poetry `ml`; ils ne sont pas injectés dans tous les conteneurs applicatifs. Aucun modèle ne doit être entraîné avant disponibilité d’un historique réel et d’une validation chronologique.
 - Modèles et évaluation : référence naïve (`last_value`), régression linéaire et régression de Poisson, backtesting chronologique par horizon, métriques MAE/RMSE/déviance de Poisson.
 - Suivi MLflow : le script `ml_pipeline.train_candidate` journalise les expériences et enregistre une version candidate (tag `promotion_status=candidate`, alias `candidate`). La promotion est explicite via `ml_pipeline.promote_model`, qui exporte un bundle JSON figé copié dans l’image Docker du backend.
-- DVC nécessite un stockage distant défini; il sera ajouté avant de versionner des jeux de données volumineux. Prometheus/Grafana et Evidently sont la deuxième étape.
+- DVC nécessite un stockage distant défini; il sera ajouté avant de versionner des jeux de données volumineux. Prometheus et Grafana sont intégrés; Evidently est la deuxième étape.

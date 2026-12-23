@@ -22,3 +22,9 @@ backend/models/*.json
 .github/*
 !.github/workflows/
 .vscode/
+
+# Terraform
+infra/terraform/.terraform/
+infra/terraform/*.tfstate
+infra/terraform/*.tfstate.*
+infra/terraform/crash.log

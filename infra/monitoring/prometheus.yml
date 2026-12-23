@@ -1,0 +1,27 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: traefik
+    static_configs:
+      - targets: ["traefik:8080"]
+
+  - job_name: service-gestion
+    dns_sd_configs:
+      - names: ["service-gestion"]
+        type: A
+        port: 8000
+        refresh_interval: 15s
+
+  - job_name: service-analyse
+    static_configs:
+      - targets: ["service-analyse:8001"]
+
+  - job_name: service-auth
+    static_configs:
+      - targets: ["service-auth:8002"]

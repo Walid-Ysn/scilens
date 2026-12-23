@@ -8,6 +8,7 @@ import asyncpg
 import httpx
 from aiobreaker import CircuitBreaker, CircuitBreakerError
 from fastapi import FastAPI, Header, HTTPException, Query
+from prometheus_fastapi_instrumentator import Instrumentator
 from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -63,6 +64,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="SciLens — service de gestion", version="0.2.0", lifespan=lifespan)
+Instrumentator().instrument(app).expose(app, endpoint="/metrics", include_in_schema=False)
 
 
 async def call_analysis(path: str, *, method: str = "GET", params: dict | None = None, json_body: dict | None = None) -> dict:
@@ -124,6 +126,8 @@ async def search(
     domain: str = "ai",
     year_min: int = Query(default=2018, ge=1900, le=2035),
     year_max: int = Query(default=2026, ge=1900, le=2035),
+    year: int | None = Query(default=None, ge=1900, le=2035),
+    open_access_only: bool = False,
     source: Literal["openalex", "crossref"] = "openalex",
     limit: int = Query(default=10, ge=1, le=50),
     authorization: str | None = Header(default=None),
@@ -131,7 +135,14 @@ async def search(
     await require_auth(authorization)
     if year_min > year_max:
         raise HTTPException(status_code=422, detail="L’année minimale doit être inférieure ou égale à l’année maximale.")
-    params = {"q": q.strip(), "domain": domain, "year_min": year_min, "year_max": year_max, "source": source, "limit": limit}
+    if year is not None:
+        year_min = year_max = year
+    params = {
+        "q": q.strip(), "domain": domain, "year_min": year_min, "year_max": year_max,
+        "source": source, "limit": limit, "open_access_only": open_access_only,
+    }
+    if year is not None:
+        params["year"] = year
     if db_pool:
         try:
             async with db_pool.acquire() as connection:
@@ -153,3 +164,16 @@ class SummaryRequest(BaseModel):
 async def summarize(body: SummaryRequest, authorization: str | None = Header(default=None)) -> dict:
     await require_auth(authorization)
     return await call_analysis("/api/summarize", method="POST", json_body=body.model_dump())
+
+
+class ForecastRequest(BaseModel):
+    query: str = Field(min_length=2, max_length=240)
+
+
+@app.post("/api/forecast")
+async def forecast(body: ForecastRequest, authorization: str | None = Header(default=None)) -> dict:
+    await require_auth(authorization)
+    query = body.query.strip()
+    if len(query) < 2:
+        raise HTTPException(status_code=422, detail="Saisissez au moins deux caractères.")
+    return await call_analysis("/api/forecast", method="POST", json_body={"query": query})
