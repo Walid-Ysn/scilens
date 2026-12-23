@@ -32,17 +32,17 @@ Le backend suit une architecture microservices : plusieurs services FastAPI dist
 
 | Service | Responsabilité |
 | --- | --- |
-| `service-gestion` | API publique, validation, journalisation PostgreSQL et orchestration |
+| `service-gestion` | API publique, validation, journalisation PostgreSQL et orchestration (2 instances par défaut derrière Traefik) |
 | `service-analyse` | Connecteurs OpenAlex/Crossref, filtre linguistique, résumés extractifs et estimation de tendances |
 | `service-auth` | Inscription, connexion, hachage Argon2 et émission/vérification de JWT |
 | `postgres` | Journal des paramètres de recherche |
 | `traefik` | Routage `/api/auth/*` vers auth et des autres routes `/api/*` vers gestion |
 
-La gestion appelle l’analyse via HTTPX, en utilisant le DNS Compose; le réseau interne n’expose pas directement l’analyse. Le diagramme détaillé est dans [architecture.md](architecture.md). Les exigences sont dans [requirements.md](requirements.md).
+La gestion appelle l’analyse via HTTPX, avec des délais configurables et un circuit breaker `aiobreaker`, en utilisant le DNS Compose; le réseau interne n’expose pas directement l’analyse. Traefik répartit les requêtes entre les instances (2 réplicas de gestion par défaut, modifiables avec `docker compose up --scale service-gestion=3`). Le diagramme détaillé est dans [architecture.md](architecture.md). Les exigences sont dans [requirements.md](requirements.md).
 
 ## Authentification
 
-L’API auth est présente, mais le frontend courant ne possède pas d’écran de connexion. Pour que le MVP reste utilisable dès le démarrage, `AUTH_REQUIRED` vaut `false` par défaut. Les endpoints auth sont `/api/auth/register`, `/api/auth/login` et `/api/auth/me`; ne mettez `AUTH_REQUIRED=true` que lorsque le client transmet effectivement un JWT.
+Le frontend possède un écran de connexion/inscription (`AuthGate`) et transmet le JWT dans l’en-tête `Authorization: Bearer`. Dans Compose, `AUTH_REQUIRED` vaut encore `false` par défaut pour ne pas bloquer les appels directs à l’API; mettez `AUTH_REQUIRED=true` pour exiger la vérification du jeton par la gestion. Les endpoints auth sont `/api/auth/register`, `/api/auth/login` et `/api/auth/me`.
 
 ## Langues, résumés et tendances
 
@@ -54,8 +54,12 @@ Les résumés individuels et la synthèse multi-articles sont extractifs et s’
 
 ```bash
 pnpm build
-uv tool run --from poetry poetry -C backend run pytest -q
+poetry -C backend install --with dev --with ml
+poetry -C backend run pytest -q
+docker compose config --quiet
 ```
+
+La CI GitHub Actions (`.github/workflows/ci.yml`) exécute ces mêmes contrôles. Le groupe Poetry `ml` est nécessaire pour les tests ML et pour MLflow.
 
 Le démarrage Docker intégré n’a pas été exécuté dans l’environnement de développement de ce correctif.
 
@@ -87,4 +91,22 @@ poetry -C backend run python -m ml_pipeline.compare_models `
   --minimum-training-years 10 --horizon 3
 ```
 
-Pandas et scikit-learn sont dans le groupe Poetry optionnel `ml`, non dans les dépendances installées par défaut dans les microservices. MLflow sera ajouté lorsque le protocole d’évaluation sera stabilisé; DVC attendra le choix d’un stockage distant pour les vrais fichiers de données.
+Pandas, scikit-learn et MLflow sont dans le groupe Poetry optionnel `ml`, non dans les dépendances installées par défaut dans les microservices.
+
+Suivi MLflow et version candidate (stockage SQLite local par défaut dans `data/mlflow/`, ignoré par Git) :
+
+```powershell
+poetry -C backend run python -m ml_pipeline.train_candidate `
+  --input ../data/raw/medical_ml_annual.csv `
+  --minimum-training-years 10 --horizon 3
+```
+
+La commande journalise les métriques et artefacts, puis enregistre le meilleur modèle comme version candidate (tag `promotion_status=candidate`, alias `candidate`). Promotion explicite : elle est séparée de l’entraînement et exporte un bundle JSON figé, sans scikit-learn, copié dans l’image Docker du backend (`backend/models/`).
+
+```powershell
+poetry -C backend run python -m ml_pipeline.promote_model `
+  --input ../data/raw/medical_ml_annual.csv --model linear_ols `
+  --bundle-output models/forecast_bundle.json
+```
+
+DVC attendra le choix d’un stockage distant pour les vrais fichiers de données. Prometheus/Grafana et Evidently restent la deuxième étape; Prefect/Kubeflow, Kubernetes/Terraform et Feast ne sont pas nécessaires au MVP actuel.

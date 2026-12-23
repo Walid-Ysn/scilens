@@ -16,7 +16,7 @@
 ## Historique et authentification
 
 - L’interface conserve les recherches récentes dans le navigateur; le service de gestion enregistre les paramètres des recherches dans PostgreSQL lorsque la base est disponible.
-- Le service auth distinct permet inscription/connexion, mots de passe Argon2 et JWT signés expirables. Le frontend actuel ne comprend pas de formulaire d’authentification. En conséquence `AUTH_REQUIRED` reste désactivé par défaut; l’activer exige un client qui fournit le jeton.
+- Le service auth distinct permet inscription/connexion, mots de passe Argon2 et JWT signés expirables. Le frontend dispose d’un écran de connexion/inscription et transmet le jeton; `AUTH_REQUIRED` reste désactivé par défaut dans Compose pour ne pas bloquer les appels directs à l’API.
 
 ## Architecture et qualité
 
@@ -28,4 +28,6 @@
 
 - Première étape : collecter une série annuelle réelle par requête avec source, période, filtre linguistique déclaré et date de collecte, puis valider sa complétude. Le collecteur OpenAlex actuel expose clairement que les agrégats `language:en|fr` reposent sur la métadonnée fournisseur et ne vérifient pas chaque texte.
 - Pandas et scikit-learn sont isolés dans le groupe Poetry `ml`; ils ne sont pas injectés dans tous les conteneurs applicatifs. Aucun modèle ne doit être entraîné avant disponibilité d’un historique réel et d’une validation chronologique.
-- Suite prévue : référence naïve + modèle de comptage/série temporelle, backtesting temporel, métriques, puis suivi MLflow. DVC nécessite un stockage distant défini; il sera ajouté avant de versionner des jeux de données volumineux.
+- Modèles et évaluation : référence naïve (`last_value`), régression linéaire et régression de Poisson, backtesting chronologique par horizon, métriques MAE/RMSE/déviance de Poisson.
+- Suivi MLflow : le script `ml_pipeline.train_candidate` journalise les expériences et enregistre une version candidate (tag `promotion_status=candidate`, alias `candidate`). La promotion est explicite via `ml_pipeline.promote_model`, qui exporte un bundle JSON figé copié dans l’image Docker du backend.
+- DVC nécessite un stockage distant défini; il sera ajouté avant de versionner des jeux de données volumineux. Prometheus/Grafana et Evidently sont la deuxième étape.

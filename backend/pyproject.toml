@@ -27,6 +27,7 @@ optional = true
 [tool.poetry.group.ml.dependencies]
 pandas = "^3.1.2"
 scikit-learn = "^1.9.1"
+mlflow = ">=2.16,<4"
 
 [build-system]
 requires = ["poetry-core>=2.0.0,<3.0.0"]

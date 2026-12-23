@@ -19,13 +19,18 @@ class Settings(BaseSettings):
     auth_service_url: str = "http://service-auth:8002"
     auth_required: bool = False
     database_url: str = "postgresql://scilens:scilens@postgres:5432/scilens"
-    http_timeout_seconds: float = Field(default=8.0, gt=0, le=60)
+    http_timeout_seconds: float = Field(default=20.0, gt=0, le=60)
+    breaker_fail_max: int = Field(default=5, ge=1, le=100)
+    breaker_timeout_seconds: float = Field(default=20.0, gt=0, le=300)
 
 
 settings = Settings()
 http_client: httpx.AsyncClient | None = None
 db_pool: asyncpg.Pool | None = None
-breaker = CircuitBreaker(fail_max=5, timeout_duration=timedelta(seconds=20))
+breaker = CircuitBreaker(
+    fail_max=settings.breaker_fail_max,
+    timeout_duration=timedelta(seconds=settings.breaker_timeout_seconds),
+)
 
 
 @asynccontextmanager

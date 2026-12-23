@@ -13,5 +13,6 @@ COPY service_analyse ./service_analyse
 COPY service_gestion ./service_gestion
 COPY service_auth ./service_auth
 COPY main.py ./main.py
+COPY models ./models
 
 EXPOSE 8000 8001

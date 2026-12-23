@@ -11,14 +11,20 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from sklearn.dummy import DummyRegressor
 from sklearn.linear_model import LinearRegression, PoissonRegressor
 from sklearn.metrics import mean_absolute_error, mean_poisson_deviance, mean_squared_error
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
+MODEL_NAMES = ("last_value", "linear_ols", "poisson_regressor")
+
 
 def validate_series(path: Path) -> pd.DataFrame:
-    frame = pd.read_csv(path)
+    return validate_frame(pd.read_csv(path))
+
+
+def validate_frame(frame: pd.DataFrame) -> pd.DataFrame:
     required = {"year", "article_count", "query", "source", "language_basis"}
     missing = required - set(frame.columns)
     if missing:
@@ -38,18 +44,23 @@ def validate_series(path: Path) -> pd.DataFrame:
     return frame.sort_values("year").reset_index(drop=True)
 
 
-def predict_one(model_name: str, train_years: np.ndarray, train_counts: np.ndarray, year: int) -> float:
+def build_model(model_name: str, train_years: np.ndarray, train_counts: np.ndarray):
+    features = np.asarray(train_years, dtype=float).reshape(-1, 1)
+    counts = np.asarray(train_counts, dtype=float)
     if model_name == "last_value":
-        return float(train_counts[-1])
-    features = train_years.reshape(-1, 1)
-    target_year = np.asarray([[year]], dtype=float)
-    if model_name == "linear_ols":
+        model = DummyRegressor(strategy="constant", constant=float(counts[-1]))
+    elif model_name == "linear_ols":
         model = LinearRegression()
     elif model_name == "poisson_regressor":
         model = make_pipeline(StandardScaler(), PoissonRegressor(alpha=0.1, max_iter=1000))
     else:
         raise ValueError(f"Modèle inconnu : {model_name}")
-    model.fit(features, train_counts)
+    return model.fit(features, counts)
+
+
+def predict_one(model_name: str, train_years: np.ndarray, train_counts: np.ndarray, year: int) -> float:
+    model = build_model(model_name, train_years, train_counts)
+    target_year = np.asarray([[year]], dtype=float)
     return max(0.0, float(model.predict(target_year)[0]))
 
 
@@ -64,7 +75,7 @@ def compare_models(
         raise ValueError(f"Il faut plus de {minimum_training_years} années pour le backtesting.")
     if horizon < 1:
         raise ValueError("L’horizon doit être supérieur ou égal à un an.")
-    names = ["last_value", "linear_ols", "poisson_regressor"]
+    names = list(MODEL_NAMES)
     predictions: list[dict[str, int | float | str]] = []
     for train_end in range(minimum_training_years, len(frame)):
         train_years, train_counts = years[:train_end], counts[:train_end]

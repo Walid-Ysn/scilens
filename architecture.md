@@ -37,6 +37,10 @@ Le service auth émet et valide des JWT. L’interface React actuelle ne possèd
 
 ## Démarrage et limites
 
-Créer `.env` à partir de `.env.example`, définir `POSTGRES_PASSWORD` et `JWT_SECRET`, puis exécuter `docker compose up --build -d`. L’API est sur `http://localhost:8080`; le frontend démarre séparément via `pnpm install` puis `pnpm dev` et est disponible sur le port 3000. Pour répliquer la gestion : `docker compose up --build --scale service-gestion=2`.
+Créer `.env` à partir de `.env.example`, définir `POSTGRES_PASSWORD` et `JWT_SECRET`, puis exécuter `docker compose up --build -d`. L’API est sur `http://localhost:8080`; le frontend démarre séparément via `pnpm install` puis `pnpm dev` et est disponible sur le port 3000. La gestion a 2 réplicas par défaut derrière Traefik (`deploy.replicas: 2`), sans port hôte fixe; le nombre se change avec `docker compose up --build --scale service-gestion=3`.
+
+## Volet ML et promotion
+
+`backend/ml_pipeline/compare_models.py` valide le CSV, compare trois modèles avec une validation walk-forward et calcule les métriques. `ml_pipeline.train_candidate` journalise l’expérience dans MLflow et enregistre une version candidate. `ml_pipeline.promote_model` exporte explicitement un bundle JSON figé dans `backend/models/forecast_bundle.json`; `backend/Dockerfile` copie ce dossier dans l’image. Les délais du client HTTP et de la source sont réglés par `HTTP_TIMEOUT_SECONDS` et `SOURCE_TIMEOUT_SECONDS` (le délai client est supérieur au délai source). Le circuit breaker `aiobreaker` se règle par `BREAKER_FAIL_MAX` et `BREAKER_TIMEOUT_SECONDS`.
 
 Le journal PostgreSQL ne stocke pas le contenu des articles ni les résumés; l’historique UI reste local au navigateur. Le MVP ne télécharge ni ne lit les PDF, ne fait pas de validation humaine des tendances et dépend de la couverture/métadonnée des index OpenAlex et Crossref.

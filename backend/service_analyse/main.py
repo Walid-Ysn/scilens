@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     service_name: str = "service-analyse"
     openalex_api_url: str = "https://api.openalex.org/works"
     crossref_api_url: str = "https://api.crossref.org/works"
+    source_timeout_seconds: float = Field(default=15.0, gt=0, le=60)
 
 
 settings = Settings()
@@ -42,7 +43,7 @@ STOPWORDS = set("the and for with from this that into using based study studies 
 def fetch_json(url: str) -> dict:
     request = urllib.request.Request(url, headers={"User-Agent": "SciLensMVP/0.1 (educational literature search)"})
     try:
-        with urllib.request.urlopen(request, timeout=18) as response:
+        with urllib.request.urlopen(request, timeout=settings.source_timeout_seconds) as response:
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         raise HTTPException(status_code=502, detail=f"La source documentaire a répondu avec le code {exc.code}.") from exc
@@ -148,7 +149,7 @@ def search_crossref(query: str, year_min: int, year_max: int) -> list[dict]:
 
 @app.get("/api/health")
 def health() -> dict:
-    return {"status": "ok", "service": "SciLens API", "version": "0.1.0"}
+    return {"status": "ok", "service": "SciLens API", "version": "0.2.0"}
 
 
 @app.get("/api/domains")

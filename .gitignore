@@ -15,5 +15,10 @@ data/raw/*.csv
 data/raw/*.parquet
 data/processed/*.csv
 data/processed/*.parquet
-.github/
+data/mlflow/
+mlruns/
+mlflow.db
+backend/models/*.json
+.github/*
+!.github/workflows/
 .vscode/
