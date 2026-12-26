@@ -72,7 +72,7 @@ terraform -chdir=infra/terraform init -backend=false
 terraform -chdir=infra/terraform validate
 ```
 
-La CI GitHub Actions (`.github/workflows/ci.yml`) exécute ces mêmes contrôles. Le groupe Poetry `ml` est nécessaire pour les tests ML et pour MLflow.
+La CI GitHub Actions (`.github/workflows/ci.yml`) exécute ces mêmes contrôles. Le groupe Poetry `ml` est nécessaire pour les tests ML (pandas, scikit-learn); MLflow est une dépendance principale du backend.
 
 ## Supervision (Prometheus et Grafana)
 
@@ -106,7 +106,7 @@ poetry -C backend run python -m ml_pipeline.compare_models `
   --minimum-training-years 10 --horizon 3
 ```
 
-Pandas, scikit-learn et MLflow sont dans le groupe Poetry optionnel `ml`, non dans les dépendances installées par défaut dans les microservices.
+Pandas et scikit-learn sont dans le groupe Poetry optionnel `ml`. MLflow est une dépendance principale : le service d'analyse trace ses opérations vers l'expérience `scilens-annual-forecast`.
 
 Suivi MLflow et version candidate (stockage SQLite local par défaut dans `data/mlflow/`, ignoré par Git) :
 

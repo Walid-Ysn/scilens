@@ -158,6 +158,7 @@ async def search(
 class SummaryRequest(BaseModel):
     articles: list[dict] = Field(min_length=1, max_length=50)
     mode: Literal["individual", "synthesis", "trends"] = "individual"
+    query: str | None = Field(default=None, max_length=240)
 
 
 @app.post("/api/summarize")

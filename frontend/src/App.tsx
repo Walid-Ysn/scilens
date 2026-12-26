@@ -130,7 +130,7 @@ export default function App() {
     setSummaryOpen(true); setSummaryLoading(true); setSummaryError(''); setSummary(null); setForecast(null);
     setSummaryTitle(mode === 'individual' ? articles[0].title : mode === 'trends' ? `Tendances futures sur ${articles.length} articles` : `Synthèse de ${articles.length} articles`);
     try {
-      const response = await fetch('/api/summarize', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` }, body: JSON.stringify({ articles, mode }) });
+      const response = await fetch('/api/summarize', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` }, body: JSON.stringify({ articles, mode, query: activeQuery }) });
       const payload = await parseApiResponse(response);
       if (!response.ok) {
         if (response.status === 401) logout();

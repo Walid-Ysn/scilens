@@ -1,18 +1,24 @@
 from __future__ import annotations
 
 import json
+import logging
+import os
 import re
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from collections import Counter
 from collections import defaultdict
 from math import exp, log, sqrt
 from typing import Literal
 
+import mlflow
 from fastapi import FastAPI, HTTPException, Query
+from mlflow.entities import SpanType
 from langdetect import DetectorFactory, LangDetectException, detect_langs
 from prometheus_fastapi_instrumentator import Instrumentator
 from pydantic import BaseModel, Field
@@ -28,10 +34,56 @@ class Settings(BaseSettings):
     source_timeout_seconds: float = Field(default=15.0, gt=0, le=60)
     forecast_bundle_path: Path = Path(__file__).resolve().parents[1] / "models" / "forecast_bundle.json"
     openalex_api_key: str | None = None
+    mlflow_tracking_uri: str = "http://localhost:5000"
+    mlflow_experiment_name: str = "scilens-annual-forecast"
 
 
 settings = Settings()
-app = FastAPI(title=f"SciLens — {settings.service_name}", version="0.2.0", description="Recherche scientifique et synthèses bibliographiques.")
+logger = logging.getLogger(__name__)
+tracing_enabled = False
+
+
+class _NoopSpan:
+    def set_inputs(self, *args, **kwargs) -> None:
+        return None
+
+    def set_outputs(self, *args, **kwargs) -> None:
+        return None
+
+
+@contextmanager
+def trace_span(name: str, span_type: str):
+    if not tracing_enabled:
+        yield _NoopSpan()
+        return
+    with mlflow.start_span(name=name, span_type=span_type) as span:
+        yield span
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    global tracing_enabled
+    mlflow.set_tracking_uri(settings.mlflow_tracking_uri)
+    mlflow.autolog()
+    try:
+        mlflow.set_experiment(experiment_name=settings.mlflow_experiment_name)
+    except Exception:
+        logger.warning(
+            "MLflow indisponible au démarrage (%s, expérience %s) ; les traces seront exportées dès que possible.",
+            settings.mlflow_tracking_uri,
+            settings.mlflow_experiment_name,
+        )
+    tracing_enabled = True
+    yield
+    mlflow.flush_trace_async_logging()
+
+
+app = FastAPI(
+    title=f"SciLens — {settings.service_name}",
+    version="0.2.0",
+    description="Recherche scientifique et synthèses bibliographiques.",
+    lifespan=lifespan,
+)
 Instrumentator().instrument(app).expose(app, endpoint="/metrics", include_in_schema=False)
 
 DOMAINS = {
@@ -178,6 +230,12 @@ def search_crossref(query: str, year_min: int, year_max: int) -> list[dict]:
     return output
 
 
+def _compact_documents(documents: list[dict]) -> list[dict]:
+    """Keep bibliographic metadata in traces and leave abstracts out of span payloads."""
+    fields = ("id", "doi", "title", "year", "language", "provider", "cited_by_count")
+    return [{field: document.get(field) for field in fields} for document in documents]
+
+
 @app.get("/api/health")
 def health() -> dict:
     return {"status": "ok", "service": "SciLens API", "version": "0.2.0"}
@@ -208,22 +266,38 @@ def search(
     search_query = q.strip()
     if not search_query:
         raise HTTPException(status_code=422, detail="Saisissez un sujet ou des mots-clés.")
-    results = (
-        search_openalex(
-            search_query, year_min, year_max, limit=limit, year=year, open_access_only=open_access_only,
-        )
-        if source == "openalex"
-        else search_crossref(search_query, year_min, year_max)
-    )
-    results = [r for r in results if r.get("language") in {"en", "fr"} and (r.get("year") is None or year_min <= int(r["year"]) <= year_max)]
-    seen = set()
-    unique = []
-    for result in results:
-        key = (result.get("doi") or result.get("title", "").lower()).rstrip("/").lower()
-        if key and key not in seen:
-            seen.add(key)
-            unique.append(result)
-    return {"query": search_query, "domain": domain, "source": source, "total": len(unique), "limit": limit, "results": unique[:limit]}
+    with trace_span("search", SpanType.CHAIN) as span:
+        span.set_inputs({
+            "query": search_query, "domain": domain, "source": source,
+            "year_min": year_min, "year_max": year_max, "limit": limit,
+            "open_access_only": open_access_only,
+        })
+        if source == "openalex":
+            with trace_span("openalex_search", SpanType.RETRIEVER) as retrieval:
+                retrieval.set_inputs({
+                    "query": search_query, "year_min": year_min, "year_max": year_max,
+                    "year": year, "limit": limit, "open_access_only": open_access_only,
+                })
+                results = search_openalex(
+                    search_query, year_min, year_max, limit=limit, year=year, open_access_only=open_access_only,
+                )
+                retrieval.set_outputs({"total": len(results), "documents": _compact_documents(results)})
+        else:
+            with trace_span("crossref_search", SpanType.RETRIEVER) as retrieval:
+                retrieval.set_inputs({"query": search_query, "year_min": year_min, "year_max": year_max})
+                results = search_crossref(search_query, year_min, year_max)
+                retrieval.set_outputs({"total": len(results), "documents": _compact_documents(results)})
+        results = [r for r in results if r.get("language") in {"en", "fr"} and (r.get("year") is None or year_min <= int(r["year"]) <= year_max)]
+        seen = set()
+        unique = []
+        for result in results:
+            key = (result.get("doi") or result.get("title", "").lower()).rstrip("/").lower()
+            if key and key not in seen:
+                seen.add(key)
+                unique.append(result)
+        payload = {"query": search_query, "domain": domain, "source": source, "total": len(unique), "limit": limit, "results": unique[:limit]}
+        span.set_outputs({"query": search_query, "total": payload["total"], "documents": _compact_documents(payload["results"])})
+        return payload
 
 
 class ForecastRequest(BaseModel):
@@ -336,6 +410,14 @@ MODEL_LABELS = {
 
 @app.post("/api/forecast")
 def forecast(body: ForecastRequest) -> dict:
+    with trace_span("forecast", SpanType.CHAIN) as span:
+        span.set_inputs({"query": body.query.strip()})
+        payload = _forecast(body)
+        span.set_outputs(payload)
+        return payload
+
+
+def _forecast(body: ForecastRequest) -> dict:
     query = body.query.strip()
     bundle = load_forecast_bundle()
     training = bundle.get("training") or {}
@@ -375,7 +457,10 @@ def forecast(body: ForecastRequest) -> dict:
                 raise ValueError("plage d’entraînement trop courte")
         except (KeyError, TypeError, ValueError) as exc:
             raise HTTPException(status_code=503, detail="Le bundle ML figé est incomplet ou invalide.") from exc
-        series = fetch_openalex_yearly_counts(query, first_year, last_year)
+        with trace_span("openalex_yearly_counts", SpanType.RETRIEVER) as retrieval:
+            retrieval.set_inputs({"query": query, "year_min": first_year, "year_max": last_year})
+            series = fetch_openalex_yearly_counts(query, first_year, last_year)
+            retrieval.set_outputs({"series": [{"year": year, "article_count": count} for year, count in series]})
         years = [year for year, _ in series]
         counts = [count for _, count in series]
         try:
@@ -409,9 +494,19 @@ def forecast(body: ForecastRequest) -> dict:
     }
 
 
+TREND_PROMPT_NAME = "research-trend-summary"
+TREND_PROMPT_VERSION = 1
+_TREND_PROMPT_ENV = {
+    "MLFLOW_HTTP_REQUEST_TIMEOUT": "3",
+    "MLFLOW_HTTP_REQUEST_MAX_RETRIES": "0",
+}
+_mlflow_prompt_env_lock = threading.Lock()
+
+
 class SummaryRequest(BaseModel):
     articles: list[dict] = Field(min_length=1, max_length=50)
     mode: Literal["individual", "synthesis", "trends"] = "individual"
+    query: str | None = Field(default=None, max_length=240)
 
 
 def words(text: str) -> list[str]:
@@ -438,6 +533,59 @@ def rank_sentences(text: str, title: str = "", limit: int = 3) -> list[str]:
 
 @app.post("/api/summarize")
 def summarize(body: SummaryRequest) -> dict:
+    with trace_span("summarize", SpanType.CHAIN) as span:
+        span.set_inputs({
+            "mode": body.mode,
+            "query": body.query,
+            "articles": [
+                {"id": article.get("id"), "doi": article.get("doi"), "title": article.get("title"), "year": article.get("year")}
+                for article in body.articles
+            ],
+        })
+        payload = _summarize(body)
+        span.set_outputs(payload)
+        return payload
+
+
+def _trend_articles_text(articles: list[dict]) -> str:
+    lines = []
+    for article in articles:
+        year = article.get("year")
+        year_label = str(year) if isinstance(year, int) else "année inconnue"
+        title = str(article.get("title") or "Titre indisponible").strip()
+        abstract = clean_markup(str(article.get("abstract") or ""))
+        entry = f"- {year_label} | {title}"
+        if abstract:
+            entry += f" | {abstract}"
+        lines.append(entry)
+    return "\n".join(lines)
+
+
+def load_trend_prompt_messages(query: str, articles: list[dict]) -> list[dict] | None:
+    """Load the registered trend prompt and render it; return None when MLflow is unavailable."""
+    with _mlflow_prompt_env_lock:
+        previous = {key: os.environ.get(key) for key in _TREND_PROMPT_ENV}
+        os.environ.update(_TREND_PROMPT_ENV)
+        try:
+            mlflow.set_tracking_uri(settings.mlflow_tracking_uri)
+            prompt = mlflow.genai.load_prompt(TREND_PROMPT_NAME, version=TREND_PROMPT_VERSION)
+            return prompt.format(query=query, articles=_trend_articles_text(articles))
+        except Exception:
+            logger.warning(
+                "Prompt MLflow %s v%s indisponible ; comportement extractif conservé pour les tendances.",
+                TREND_PROMPT_NAME,
+                TREND_PROMPT_VERSION,
+            )
+            return None
+        finally:
+            for key, value in previous.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+
+
+def _summarize(body: SummaryRequest) -> dict:
     articles = body.articles
     if body.mode == "individual":
         article = articles[0]
@@ -472,7 +620,21 @@ def summarize(body: SummaryRequest) -> dict:
                 f"(pente linéaire indicative : {slope:+.2f} article/an dans cet échantillon). "
                 f"Les termes récurrents observés sont : {details}. "
                 f"Prolongation mécanique du signal pour {xs[-1] + 1}–{xs[-1] + 3} : {forecast} publication(s) estimée(s) par an.")
-        return {"mode": "trends", "basis": "Projection descriptive par régression linéaire sur les années présentes dans les résultats, sans valeur prédictive validée. Elle est sensible à la requête, à la source, à la limite et aux biais d’indexation.", "text": text, "references": []}
+        result = {
+            "mode": "trends",
+            "basis": "Projection descriptive par régression linéaire sur les années présentes dans les résultats, sans valeur prédictive validée. Elle est sensible à la requête, à la source, à la limite et aux biais d’indexation.",
+            "text": text,
+            "references": [],
+        }
+        query = (body.query or "").strip() or str(articles[0].get("title") or "Recherche scientifique")
+        prompt_messages = load_trend_prompt_messages(query, articles)
+        if prompt_messages is not None:
+            result["prompt"] = {
+                "name": TREND_PROMPT_NAME,
+                "version": TREND_PROMPT_VERSION,
+                "messages": prompt_messages,
+            }
+        return result
     parts = []
     references = []
     all_sentences = []
