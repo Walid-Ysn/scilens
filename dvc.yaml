@@ -1,0 +1,24 @@
+stages:
+  validate:
+    cmd: poetry -C backend run python -m ml_pipeline.validate_data --input ../data/raw/ai_research_annual.csv --output reports/ai_data_validation.json
+    deps:
+      - data/raw/ai_research_annual.csv
+      - backend/ml_pipeline/validate_data.py
+      - backend/ml_pipeline/data_contract.py
+      - backend/ml_pipeline/compare_models.py
+      - backend/ml_pipeline/config.json
+    outs:
+      - backend/reports/ai_data_validation.json
+
+  train:
+    cmd: poetry -C backend run python -m ml_pipeline.train_candidate --input ../data/raw/ai_research_annual.csv --report-output reports/ai_candidate.json
+    deps:
+      - data/raw/ai_research_annual.csv
+      - backend/ml_pipeline/train_candidate.py
+      - backend/ml_pipeline/tracking.py
+      - backend/ml_pipeline/data_contract.py
+      - backend/ml_pipeline/compare_models.py
+      - backend/ml_pipeline/config.json
+      - backend/reports/ai_data_validation.json
+    outs:
+      - backend/reports/ai_candidate.json

@@ -3,6 +3,7 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 jobs:
   backend:
@@ -15,6 +16,38 @@ jobs:
       - run: pip install poetry
       - run: poetry -C backend install --with dev --with ml --no-interaction
       - run: poetry -C backend run pytest -q
+      - run: poetry -C backend run python -m dvc --cd .. stage list
+
+  feast:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install poetry
+      - run: poetry -C feast_repo install --no-root --no-interaction
+      - run: poetry -C feast_repo run pytest -q
+
+  kubernetes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: "v1.36.1"
+      - name: Installer kind
+        run: |
+          curl -Lo ./kind https://kind.sigs.k8s.io/dl/v0.33.0/kind-linux-amd64
+          chmod +x ./kind
+          sudo mv ./kind /usr/local/bin/kind
+      - name: Créer le cluster kind avec la configuration SciLens
+        run: kind create cluster --name scilens-ci --config infra/kind/kind-cluster.yaml
+      - name: Valider les manifestes Kubernetes
+        run: |
+          kubectl kustomize infra/k8s >/dev/null
+          kubectl create namespace scilens
+          kubectl apply --dry-run=server -k infra/k8s
 
   frontend:
     runs-on: ubuntu-latest
@@ -41,3 +74,118 @@ jobs:
       - run: terraform fmt -check
       - run: terraform init -backend=false -input=false
       - run: terraform validate
+
+  publish:
+    needs: [backend, feast, kubernetes, frontend, terraform]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Vérifier le bundle ML figé
+        run: |
+          if [ ! -s backend/models/forecast_bundle.json ]; then
+            echo "::error::Bundle ML figé absent. Promouvoir un modèle et le versionner dans backend/models avant publication."
+            exit 1
+          fi
+      - name: Calculer le nom d'image GHCR
+        id: image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          push: true
+          tags: |
+            ${{ steps.image.outputs.name }}:${{ github.sha }}
+            ${{ steps.image.outputs.name }}:latest
+
+  deploy:
+    needs: publish
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AZURE_CLIENT_ID != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      packages: read
+    concurrency:
+      group: azure-scilens-deploy
+      cancel-in-progress: false
+    steps:
+      - name: Vérifier les variables Azure
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          AZURE_CONTAINER_APP_GESTION: ${{ vars.AZURE_CONTAINER_APP_GESTION }}
+          AZURE_CONTAINER_APP_ANALYSE: ${{ vars.AZURE_CONTAINER_APP_ANALYSE }}
+          AZURE_CONTAINER_APP_AUTH: ${{ vars.AZURE_CONTAINER_APP_AUTH }}
+        run: |
+          set -euo pipefail
+          for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID AZURE_RESOURCE_GROUP AZURE_CONTAINER_APP_GESTION AZURE_CONTAINER_APP_ANALYSE AZURE_CONTAINER_APP_AUTH; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Variable GitHub manquante : $name"
+              exit 1
+            fi
+          done
+      - name: Se connecter à Azure via OIDC
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Préparer les commandes Container Apps
+        run: az extension add --name containerapp --upgrade
+      - name: Déployer l'image du commit
+        env:
+          RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          APP_GESTION: ${{ vars.AZURE_CONTAINER_APP_GESTION }}
+          APP_ANALYSE: ${{ vars.AZURE_CONTAINER_APP_ANALYSE }}
+          APP_AUTH: ${{ vars.AZURE_CONTAINER_APP_AUTH }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_SHA}"
+          for APP in "$APP_GESTION" "$APP_ANALYSE" "$APP_AUTH"; do
+            az containerapp registry set \
+              --name "$APP" \
+              --resource-group "$RESOURCE_GROUP" \
+              --server ghcr.io \
+              --username "$GHCR_USER" \
+              --password "$GHCR_TOKEN" >/dev/null
+            az containerapp update \
+              --name "$APP" \
+              --resource-group "$RESOURCE_GROUP" \
+              --image "$IMAGE" >/dev/null
+            echo "Mis à jour : $APP -> $IMAGE"
+          done
+      - name: Vérifier que l'API publique répond
+        env:
+          RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          APP_GESTION: ${{ vars.AZURE_CONTAINER_APP_GESTION }}
+        run: |
+          APP_HOST=$(az containerapp show \
+            --name "$APP_GESTION" \
+            --resource-group "$RESOURCE_GROUP" \
+            --query properties.configuration.ingress.fqdn \
+            --output tsv)
+          curl --fail --silent --show-error \
+            --retry 12 --retry-delay 10 --retry-all-errors \
+            --connect-timeout 10 --max-time 20 \
+            "https://$APP_HOST/api/health"
+          echo
+          curl --fail --silent --show-error \
+            --retry 12 --retry-delay 10 --retry-all-errors \
+            --connect-timeout 10 --max-time 20 \
+            "https://$APP_HOST/api/ready"
+          echo

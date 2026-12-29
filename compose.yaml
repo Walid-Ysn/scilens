@@ -38,6 +38,9 @@ services:
       MLFLOW_TRACKING_URI: http://mlflow:5000
       MLFLOW_EXPERIMENT_NAME: scilens-annual-forecast
       MLFLOW_ENABLE_ASYNC_TRACE_LOGGING: "true"
+      FORECAST_PREDICTION_DB: ${FORECAST_PREDICTION_DB:-/data/predictions/forecast.db}
+    volumes:
+      - ./data/predictions:/data/predictions
     expose: ["8001"]
     labels:
       - traefik.enable=true

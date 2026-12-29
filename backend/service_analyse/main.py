@@ -4,12 +4,15 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from contextlib import asynccontextmanager, contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from collections import Counter
 from collections import defaultdict
@@ -20,6 +23,7 @@ import mlflow
 from fastapi import FastAPI, HTTPException, Query
 from mlflow.entities import SpanType
 from langdetect import DetectorFactory, LangDetectException, detect_langs
+from prometheus_client import Counter as PrometheusCounter, Histogram
 from prometheus_fastapi_instrumentator import Instrumentator
 from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -33,6 +37,7 @@ class Settings(BaseSettings):
     crossref_api_url: str = "https://api.crossref.org/works"
     source_timeout_seconds: float = Field(default=15.0, gt=0, le=60)
     forecast_bundle_path: Path = Path(__file__).resolve().parents[1] / "models" / "forecast_bundle.json"
+    forecast_prediction_db: Path = Path(__file__).resolve().parents[2] / "data" / "predictions" / "forecast.db"
     openalex_api_key: str | None = None
     mlflow_tracking_uri: str = "http://localhost:5000"
     mlflow_experiment_name: str = "scilens-annual-forecast"
@@ -85,6 +90,18 @@ app = FastAPI(
     lifespan=lifespan,
 )
 Instrumentator().instrument(app).expose(app, endpoint="/metrics", include_in_schema=False)
+
+FORECAST_REQUESTS = PrometheusCounter(
+    "scilens_forecast_requests_total",
+    "Requêtes de prévision traitées par le service d’analyse.",
+    ["model", "mode", "result"],
+)
+FORECAST_LATENCY = Histogram(
+    "scilens_forecast_duration_seconds",
+    "Durée du calcul de prévision dans le service d’analyse.",
+    ["mode"],
+    buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0),
+)
 
 DOMAINS = {
     "ai": "Intelligence artificielle",
@@ -308,6 +325,92 @@ def _normalize_query(value: str) -> str:
     return " ".join(value.split()).casefold()
 
 
+_FORECAST_DB_ATTEMPTS = 3
+_FORECAST_DB_RETRY_DELAY_SECONDS = 0.15
+
+
+def _record_forecast_prediction(payload: dict, latency_seconds: float) -> None:
+    """Journaliser la prévision avec une reprise courte et un log de l’erreur réelle."""
+    for attempt in range(1, _FORECAST_DB_ATTEMPTS + 1):
+        try:
+            path = Path(settings.forecast_prediction_db)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with sqlite3.connect(path, timeout=5) as connection:
+                connection.execute("""
+                    CREATE TABLE IF NOT EXISTS forecast_predictions (
+                        request_id TEXT PRIMARY KEY,
+                        created_at_utc TEXT NOT NULL,
+                        query TEXT NOT NULL,
+                        mode TEXT NOT NULL,
+                        model_name TEXT NOT NULL,
+                        model_version TEXT NOT NULL,
+                        source_run_id TEXT,
+                        forecast_json TEXT NOT NULL,
+                        training_json TEXT NOT NULL,
+                        latency_ms REAL
+                    )
+                """)
+                connection.execute(
+                    "INSERT INTO forecast_predictions(request_id, created_at_utc, query, mode, "
+                    "model_name, model_version, source_run_id, forecast_json, training_json, latency_ms) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        payload["request_id"],
+                        datetime.now(timezone.utc).isoformat(),
+                        payload["query"],
+                        payload["mode"],
+                        payload["model"],
+                        payload["model_version"],
+                        payload.get("source_run_id"),
+                        json.dumps(payload["forecast"], ensure_ascii=False),
+                        json.dumps(payload["training"], ensure_ascii=False),
+                        round(latency_seconds * 1000.0, 3),
+                    ),
+                )
+            return
+        except Exception as exc:
+            retryable = isinstance(exc, (sqlite3.OperationalError, OSError))
+            if retryable and attempt < _FORECAST_DB_ATTEMPTS:
+                delay = _FORECAST_DB_RETRY_DELAY_SECONDS * attempt
+                logger.warning(
+                    "Journalisation SQLite de la prédiction échouée (tentative %d/%d) : %s: %s ; "
+                    "nouvelle tentative dans %.2f s.",
+                    attempt, _FORECAST_DB_ATTEMPTS, type(exc).__name__, exc, delay,
+                    exc_info=True,
+                )
+                time.sleep(delay)
+                continue
+            logger.error(
+                "Journalisation SQLite de la prédiction impossible après %d tentative(s) : %s: %s ; "
+                "la réponse est conservée.",
+                attempt, type(exc).__name__, exc, exc_info=True,
+            )
+            return
+
+
+@app.get("/ready")
+def ready() -> dict:
+    """Vérifier que le bundle figé est disponible et identifier sa version."""
+    try:
+        bundle = load_forecast_bundle()
+        training = bundle.get("training") or {}
+        model = str(bundle.get("model_name") or "inconnu")
+        version = str(
+            bundle.get("model_version")
+            or bundle.get("run_id")
+            or bundle.get("created_at_utc")
+            or "inconnue"
+        )
+        return {
+            "ready": True,
+            "model": model,
+            "model_version": version,
+            "training_query": training.get("query"),
+        }
+    except HTTPException as exc:
+        raise HTTPException(status_code=503, detail="Modèle de prévision indisponible.") from exc
+
+
 def fetch_openalex_yearly_counts(query: str, year_min: int, year_max: int) -> list[tuple[int, int]]:
     """Return yearly OpenAlex counts for any query, one entry per year with zeros filled."""
     params: dict[str, str | int] = {
@@ -410,11 +513,23 @@ MODEL_LABELS = {
 
 @app.post("/api/forecast")
 def forecast(body: ForecastRequest) -> dict:
-    with trace_span("forecast", SpanType.CHAIN) as span:
-        span.set_inputs({"query": body.query.strip()})
-        payload = _forecast(body)
-        span.set_outputs(payload)
+    started = time.perf_counter()
+    try:
+        with trace_span("forecast", SpanType.CHAIN) as span:
+            span.set_inputs({"query": body.query.strip()})
+            payload = _forecast(body)
+            span.set_outputs(payload)
+        latency = time.perf_counter() - started
+        FORECAST_REQUESTS.labels(model=payload["model"], mode=payload["mode"], result="success").inc()
+        FORECAST_LATENCY.labels(mode=payload["mode"]).observe(latency)
+        _record_forecast_prediction(payload, latency)
         return payload
+    except HTTPException as exc:
+        FORECAST_REQUESTS.labels(model="unknown", mode="unknown", result=f"http_{exc.status_code}").inc()
+        raise
+    except Exception:
+        FORECAST_REQUESTS.labels(model="unknown", mode="unknown", result="error").inc()
+        raise
 
 
 def _forecast(body: ForecastRequest) -> dict:
@@ -449,6 +564,13 @@ def _forecast(body: ForecastRequest) -> dict:
             "observations": training.get("observations"),
             "horizon": horizon,
         }
+        prediction_mode = "frozen"
+        prediction_model_version = str(
+            bundle.get("model_version")
+            or bundle.get("run_id")
+            or f"bundle-{str(bundle.get('created_at_utc') or 'inconnu')[:10]}"
+        )
+        source_run_id = bundle.get("run_id") or training.get("source_run_id")
     else:
         try:
             first_year = int(training["year_min"])
@@ -484,9 +606,16 @@ def _forecast(body: ForecastRequest) -> dict:
             "observations": len(years),
             "horizon": horizon,
         }
+        prediction_mode = "adapted"
+        prediction_model_version = f"adaptive:{model}"
+        source_run_id = None
     return {
+        "request_id": str(uuid.uuid4()),
         "query": query,
         "model": model,
+        "model_version": prediction_model_version,
+        "source_run_id": source_run_id,
+        "mode": prediction_mode,
         "basis": basis,
         "training": used_training,
         "forecast": rows,

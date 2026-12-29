@@ -1,0 +1,17 @@
+{
+  "experiment_name": "scilens-annual-forecast",
+  "registered_model_name": "scilens-annual-forecast",
+  "minimum_training_years": 10,
+  "horizon": 3,
+  "quality_gate": {
+    "baseline_model": "last_value",
+    "selection_horizon": 1,
+    "require_beats_baseline": true,
+    "min_backtest_predictions": 3
+  },
+  "drift": {
+    "ks_alpha": 0.01,
+    "min_observations": 8,
+    "simulation_shift_fraction": 8.0
+  }
+}

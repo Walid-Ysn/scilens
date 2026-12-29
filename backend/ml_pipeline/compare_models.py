@@ -41,7 +41,10 @@ def validate_frame(frame: pd.DataFrame) -> pd.DataFrame:
         raise ValueError("Les comptages doivent être non négatifs.")
     if not np.allclose(frame["year"], np.round(frame["year"])):
         raise ValueError("Les années doivent être des entiers.")
-    return frame.sort_values("year").reset_index(drop=True)
+    from .data_contract import validate_contract
+
+    validated = validate_contract(frame)
+    return validated.sort_values("year").reset_index(drop=True)
 
 
 def build_model(model_name: str, train_years: np.ndarray, train_counts: np.ndarray):

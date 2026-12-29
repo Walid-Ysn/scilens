@@ -25,10 +25,17 @@
 - Maintenir des tests automatiques pour validation de recherche, flux interservices, JWT et détection des langues; tester le build frontend. Le déploiement complet se fait par Docker Compose, après création du réseau et des volumes par Terraform (`infra/terraform`).
 - Superviser les services : chaque service FastAPI expose `/metrics`, Prometheus collecte ces métriques et celles de Traefik, Grafana affiche un tableau de bord provisionné.
 
-## Préparation progressive du volet ML
+## Volet MLOps
 
-- Première étape : collecter une série annuelle réelle par requête avec source, période, filtre linguistique déclaré et date de collecte, puis valider sa complétude. Le collecteur OpenAlex actuel expose clairement que les agrégats `language:en|fr` reposent sur la métadonnée fournisseur et ne vérifient pas chaque texte.
-- Pandas et scikit-learn sont isolés dans le groupe Poetry `ml`; ils ne sont pas injectés dans tous les conteneurs applicatifs. Aucun modèle ne doit être entraîné avant disponibilité d’un historique réel et d’une validation chronologique.
-- Modèles et évaluation : référence naïve (`last_value`), régression linéaire et régression de Poisson, backtesting chronologique par horizon, métriques MAE/RMSE/déviance de Poisson.
-- Suivi MLflow : le script `ml_pipeline.train_candidate` journalise les expériences et enregistre une version candidate (tag `promotion_status=candidate`, alias `candidate`). La promotion est explicite via `ml_pipeline.promote_model`, qui exporte un bundle JSON figé copié dans l’image Docker du backend.
-- DVC nécessite un stockage distant défini; il sera ajouté avant de versionner des jeux de données volumineux. Prometheus et Grafana sont intégrés; Evidently est la deuxième étape.
+- Collecter une série annuelle réelle par requête avec source, période, filtre linguistique déclaré et date de collecte. Les agrégats `language:en|fr` reposent sur la métadonnée fournisseur et ne vérifient pas chaque texte.
+- Versionner les CSV réels avec DVC ; un contrat Pandera vérifie colonnes, types, plages, comptages non négatifs, unicité des années et texte non vide avant l’entraînement.
+- Comparer référence naïve (`last_value`), régression linéaire et régression de Poisson avec backtesting chronologique et métriques MAE/RMSE/déviance de Poisson.
+- Isoler Pandas, scikit-learn, Pandera, DVC, Evidently et Prefect dans le groupe Poetry `ml`; les conteneurs applicatifs ne reçoivent que le bundle JSON figé.
+- Suivre les runs dans MLflow avec empreintes de données/configuration et commit Git ; appliquer un quality gate (battre la référence naïve à l’horizon 1, métriques finies, au moins 3 prédictions de backtest) et enregistrer la version candidate avec les tags `quality_gate` et `promotion_status=candidate`.
+- Promouvoir explicitement une version acceptée via `ml_pipeline.promote_model --version N` : export atomique du bundle, alias `champion` et `previous`, retour arrière par promotion d’une ancienne version acceptée. Le mode `--input` reste un export local soumis au même quality gate.
+- Le service de prévision expose `/ready` (et `/api/ready` via la gestion), journalise chaque prédiction dans SQLite avec `request_id` et version, et expose des métriques Prometheus de prévision. Les labels retardés réels permettent de calculer MAE/RMSE et la couverture via `ml_pipeline.evaluate_predictions`.
+- Produire un rapport de dérive (`ml_pipeline.monitor_drift`) avec Evidently sur Python 3.12+ et contrôle KS de repli explicite sur Python 3.11 ou avec `--no-evidently` ; une erreur Evidently réelle doit être visible et non masquée, sans conclure à une baisse de performance ni réentraîner automatiquement.
+- Orchestrer validation puis entraînement avec Prefect sans promotion automatique.
+- Fournir un déploiement Kubernetes local reproductible avec kind et Kustomize : PostgreSQL, services gestion/analyse/auth, Traefik en NodePort, sondes readiness/liveness, PVC de prédictions et 2 réplicas pour la gestion et l’auth. Le Secret est créé depuis l’environnement, jamais commité.
+- Fournir un feature store Feast séparé du backend applicatif : caractéristiques annuelles (`article_count`, `growth_rate`, `latest_year`) par requête normalisée, stockage offline fichier Parquet et online SQLite, jointure point-in-time et test d’intégration. Feast ne remplace ni MLflow ni le bundle figé.
+- Publier l’image backend sur GHCR après les tests sur `main`, puis déployer les trois Container Apps Azure par OIDC avec vérification HTTP de `/api/health` et `/api/ready`. Fournir aussi un déploiement manuel et la configuration OIDC sans secret Azure permanent. Le bundle figé et son manifeste sont versionnés pour l’image.

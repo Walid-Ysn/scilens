@@ -115,6 +115,13 @@ async def health() -> dict:
     return {"status": "ok", "service": settings.service_name, "database": "connected" if db_pool else "degraded"}
 
 
+@app.get("/api/ready")
+async def ready() -> dict:
+    """Readiness : le service d’analyse doit exposer un bundle ML disponible."""
+    payload = await call_analysis("/ready")
+    return {**payload, "service": settings.service_name}
+
+
 @app.get("/api/domains")
 async def domains() -> dict:
     return await call_analysis("/api/domains")

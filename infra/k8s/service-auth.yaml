@@ -1,0 +1,79 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: service-auth
+  namespace: scilens
+  labels:
+    app: service-auth
+spec:
+  selector:
+    app: service-auth
+  ports:
+    - name: http
+      port: 8002
+      targetPort: 8002
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: service-auth
+  namespace: scilens
+  labels:
+    app: service-auth
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: service-auth
+  strategy:
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app: service-auth
+    spec:
+      containers:
+        - name: auth
+          image: scilens-backend:local
+          imagePullPolicy: IfNotPresent
+          command: ["uvicorn", "service_auth.main:app", "--host", "0.0.0.0", "--port", "8002"]
+          ports:
+            - name: http
+              containerPort: 8002
+          envFrom:
+            - configMapRef:
+                name: scilens-config
+          env:
+            - name: SERVICE_NAME
+              value: service-auth
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: scilens-secrets
+                  key: DATABASE_URL
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: scilens-secrets
+                  key: JWT_SECRET
+          readinessProbe:
+            httpGet:
+              path: /api/auth/health
+              port: 8002
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /api/auth/health
+              port: 8002
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi

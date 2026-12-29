@@ -1,0 +1,70 @@
+schema: '2.0'
+stages:
+  validate:
+    cmd: poetry -C backend run python -m ml_pipeline.validate_data --input 
+      ../data/raw/ai_research_annual.csv --output 
+      reports/ai_data_validation.json
+    deps:
+    - path: backend/ml_pipeline/compare_models.py
+      hash: md5
+      md5: 1c8134d64ccad984a8d3634c1e29a4fc
+      size: 8304
+    - path: backend/ml_pipeline/config.json
+      hash: md5
+      md5: 98f1ba9c19eaed2122f9d8b1aaf42d27
+      size: 416
+    - path: backend/ml_pipeline/data_contract.py
+      hash: md5
+      md5: 91b828196cd361b3cb31009b93981612
+      size: 3179
+    - path: backend/ml_pipeline/validate_data.py
+      hash: md5
+      md5: d5b73b8588e59eff4d0618ee2999cce2
+      size: 2129
+    - path: data/raw/ai_research_annual.csv
+      hash: md5
+      md5: 54e17cd038e946b042ff81bc976cac1c
+      size: 5470
+    outs:
+    - path: backend/reports/ai_data_validation.json
+      hash: md5
+      md5: 93678d7f885b9a4e35229cdb78e6c39b
+      size: 830
+  train:
+    cmd: poetry -C backend run python -m ml_pipeline.train_candidate --input 
+      ../data/raw/ai_research_annual.csv --report-output 
+      reports/ai_candidate.json
+    deps:
+    - path: backend/ml_pipeline/compare_models.py
+      hash: md5
+      md5: 1c8134d64ccad984a8d3634c1e29a4fc
+      size: 8304
+    - path: backend/ml_pipeline/config.json
+      hash: md5
+      md5: 98f1ba9c19eaed2122f9d8b1aaf42d27
+      size: 416
+    - path: backend/ml_pipeline/data_contract.py
+      hash: md5
+      md5: 91b828196cd361b3cb31009b93981612
+      size: 3179
+    - path: backend/ml_pipeline/tracking.py
+      hash: md5
+      md5: 63d0a2247d49e517b1b9b691aa327657
+      size: 19386
+    - path: backend/ml_pipeline/train_candidate.py
+      hash: md5
+      md5: 170816d0dd4690cf817256162b9b339a
+      size: 3548
+    - path: backend/reports/ai_data_validation.json
+      hash: md5
+      md5: 93678d7f885b9a4e35229cdb78e6c39b
+      size: 830
+    - path: data/raw/ai_research_annual.csv
+      hash: md5
+      md5: 54e17cd038e946b042ff81bc976cac1c
+      size: 5470
+    outs:
+    - path: backend/reports/ai_candidate.json
+      hash: md5
+      md5: b79e2c4caf4d9ae10c5e1bf54dcfb525
+      size: 3329

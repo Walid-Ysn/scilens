@@ -10,15 +10,20 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 
-# Generated ML data; version deliberately with DVC once a remote is configured.
+# Generated ML data and reports: versionnés avec DVC, pas directement dans Git.
 data/raw/*.csv
+backend/reports/
 data/raw/*.parquet
 data/processed/*.csv
 data/processed/*.parquet
 data/mlflow/
+data/predictions/
 mlruns/
 mlflow.db
 backend/models/*.json
+!backend/models/forecast_bundle.json
+!backend/models/forecast_bundle_manifest.json
+feast_repo/data/
 .github/*
 !.github/workflows/
 .vscode/

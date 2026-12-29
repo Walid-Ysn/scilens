@@ -1,0 +1,76 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: service-analyse
+  namespace: scilens
+  labels:
+    app: service-analyse
+spec:
+  selector:
+    app: service-analyse
+  ports:
+    - name: http
+      port: 8001
+      targetPort: 8001
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: service-analyse
+  namespace: scilens
+  labels:
+    app: service-analyse
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: service-analyse
+  strategy:
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app: service-analyse
+    spec:
+      containers:
+        - name: analyse
+          image: scilens-backend:local
+          imagePullPolicy: IfNotPresent
+          command: ["uvicorn", "service_analyse.main:app", "--host", "0.0.0.0", "--port", "8001"]
+          ports:
+            - name: http
+              containerPort: 8001
+          envFrom:
+            - configMapRef:
+                name: scilens-config
+          env:
+            - name: SERVICE_NAME
+              value: service-analyse
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8001
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 8001
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          volumeMounts:
+            - name: predictions-data
+              mountPath: /data/predictions
+      volumes:
+        - name: predictions-data
+          persistentVolumeClaim:
+            claimName: predictions-data

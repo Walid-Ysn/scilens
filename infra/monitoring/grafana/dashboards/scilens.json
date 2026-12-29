@@ -1,19 +1,32 @@
 {
   "uid": "scilens-overview",
   "title": "SciLens — Vue d'ensemble",
-  "tags": ["scilens"],
+  "tags": [
+    "scilens"
+  ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "10s",
-  "time": { "from": "now-15m", "to": "now" },
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
   "panels": [
     {
       "id": 1,
       "type": "stat",
       "title": "Cibles Prometheus actives",
-      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 0 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": {
+        "h": 6,
+        "w": 6,
+        "x": 0,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
@@ -22,7 +35,10 @@
         }
       ],
       "fieldConfig": {
-        "defaults": { "unit": "none", "decimals": 0 },
+        "defaults": {
+          "unit": "none",
+          "decimals": 0
+        },
         "overrides": []
       }
     },
@@ -30,8 +46,16 @@
       "id": 2,
       "type": "stat",
       "title": "Requêtes API par seconde",
-      "gridPos": { "h": 6, "w": 6, "x": 6, "y": 0 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": {
+        "h": 6,
+        "w": 6,
+        "x": 6,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
@@ -40,7 +64,10 @@
         }
       ],
       "fieldConfig": {
-        "defaults": { "unit": "reqps", "decimals": 2 },
+        "defaults": {
+          "unit": "reqps",
+          "decimals": 2
+        },
         "overrides": []
       }
     },
@@ -48,8 +75,16 @@
       "id": 3,
       "type": "stat",
       "title": "Latence p95 de l'API",
-      "gridPos": { "h": 6, "w": 6, "x": 12, "y": 0 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": {
+        "h": 6,
+        "w": 6,
+        "x": 12,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
@@ -58,7 +93,10 @@
         }
       ],
       "fieldConfig": {
-        "defaults": { "unit": "s", "decimals": 3 },
+        "defaults": {
+          "unit": "s",
+          "decimals": 3
+        },
         "overrides": []
       }
     },
@@ -66,8 +104,16 @@
       "id": 4,
       "type": "stat",
       "title": "Cibles en ligne",
-      "gridPos": { "h": 6, "w": 6, "x": 18, "y": 0 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": {
+        "h": 6,
+        "w": 6,
+        "x": 18,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
@@ -76,7 +122,10 @@
         }
       ],
       "fieldConfig": {
-        "defaults": { "unit": "none", "decimals": 0 },
+        "defaults": {
+          "unit": "none",
+          "decimals": 0
+        },
         "overrides": []
       }
     },
@@ -84,8 +133,16 @@
       "id": 5,
       "type": "timeseries",
       "title": "Requêtes HTTP par service",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 6 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
@@ -94,7 +151,10 @@
         }
       ],
       "fieldConfig": {
-        "defaults": { "unit": "reqps", "decimals": 2 },
+        "defaults": {
+          "unit": "reqps",
+          "decimals": 2
+        },
         "overrides": []
       }
     },
@@ -102,8 +162,16 @@
       "id": 6,
       "type": "timeseries",
       "title": "Latence p95 par service",
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 6 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
@@ -112,7 +180,10 @@
         }
       ],
       "fieldConfig": {
-        "defaults": { "unit": "s", "decimals": 3 },
+        "defaults": {
+          "unit": "s",
+          "decimals": 3
+        },
         "overrides": []
       }
     },
@@ -120,8 +191,16 @@
       "id": 7,
       "type": "timeseries",
       "title": "Requêtes Traefik par code HTTP",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 14 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 14
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
@@ -130,7 +209,10 @@
         }
       ],
       "fieldConfig": {
-        "defaults": { "unit": "reqps", "decimals": 2 },
+        "defaults": {
+          "unit": "reqps",
+          "decimals": 2
+        },
         "overrides": []
       }
     },
@@ -138,8 +220,16 @@
       "id": 8,
       "type": "timeseries",
       "title": "État des cibles",
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 14 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 14
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
@@ -148,7 +238,128 @@
         }
       ],
       "fieldConfig": {
-        "defaults": { "unit": "none", "decimals": 0, "min": 0, "max": 1 },
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 9,
+      "type": "stat",
+      "title": "Prévisions réussies (1 h)",
+      "gridPos": {
+        "h": 6,
+        "w": 6,
+        "x": 0,
+        "y": 22
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(scilens_forecast_requests_total{result=\"success\"}[1h]))",
+          "legendFormat": "prévisions"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 10,
+      "type": "stat",
+      "title": "Latence p95 d'une prévision",
+      "gridPos": {
+        "h": 6,
+        "w": 6,
+        "x": 6,
+        "y": 22
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(scilens_forecast_duration_seconds_bucket[5m])))",
+          "legendFormat": "p95"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 3
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Prévisions par modèle et mode",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 28
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (model, mode) (rate(scilens_forecast_requests_total[5m]))",
+          "legendFormat": "{{model}} / {{mode}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "decimals": 2
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Latence des prévisions par mode",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 28
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, mode) (rate(scilens_forecast_duration_seconds_bucket[5m])))",
+          "legendFormat": "{{mode}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 3
+        },
         "overrides": []
       }
     }

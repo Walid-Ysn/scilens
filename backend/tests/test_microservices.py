@@ -163,8 +163,10 @@ def test_forecast_endpoint_uses_frozen_bundle_for_displayed_query(tmp_path, monk
 
     async def scenario():
         original_path = analyse.settings.forecast_bundle_path
+        original_prediction_db = analyse.settings.forecast_prediction_db
         original_auth = gestion.settings.auth_required
         analyse.settings.forecast_bundle_path = path
+        analyse.settings.forecast_prediction_db = tmp_path / "forecast.db"
         gestion.settings.auth_required = False
         gestion.settings.analysis_service_url = "http://analysis"
         gestion.db_pool = None
@@ -177,20 +179,26 @@ def test_forecast_endpoint_uses_frozen_bundle_for_displayed_query(tmp_path, monk
                 transport=httpx.ASGITransport(app=gestion.app),
                 base_url="http://gestion",
             ) as client:
+                ready = await client.get("/api/ready")
                 ok = await client.post("/api/forecast", json={"query": "système multi agent"})
                 calls_after_frozen = len(calls)
                 adapted = await client.post("/api/forecast", json={"query": "intelligence artificielle"})
                 analyse.settings.forecast_bundle_path = tmp_path / "absent.json"
                 missing = await client.post("/api/forecast", json={"query": "Système Multi Agent"})
+                not_ready = await client.get("/api/ready")
         finally:
             analyse.settings.forecast_bundle_path = original_path
+            analyse.settings.forecast_prediction_db = original_prediction_db
             gestion.settings.auth_required = original_auth
             await gestion.http_client.aclose()
-        return ok, adapted, missing, calls_after_frozen
+        return ready, ok, adapted, missing, not_ready, calls_after_frozen
 
-    ok, adapted, missing, calls_after_frozen = asyncio.run(scenario())
+    ready, ok, adapted, missing, not_ready, calls_after_frozen = asyncio.run(scenario())
+    assert ready.status_code == 200, ready.text
+    assert ready.json()["ready"] is True
     assert ok.status_code == 200, ok.text
     payload = ok.json()
+    assert payload["mode"] == "frozen" and payload["request_id"]
     assert payload["model"] == "linear_ols"
     assert payload["training"]["query"] == "Système Multi Agent"
     assert payload["forecast"] == [
@@ -210,6 +218,7 @@ def test_forecast_endpoint_uses_frozen_bundle_for_displayed_query(tmp_path, monk
     ]
     assert len(calls) == 1
     assert missing.status_code == 503
+    assert not_ready.status_code == 503
 
 
 def test_openalex_search_accepts_limit_filters_and_retries(monkeypatch) -> None:

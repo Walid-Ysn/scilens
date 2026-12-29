@@ -1,0 +1,8 @@
+{
+  "model_name": "scilens-annual-forecast",
+  "model_version": "6",
+  "run_id": "e69d6ed01c8a4517a7904965c838673f",
+  "previous_champion": "5",
+  "promoted_at_utc": "2026-12-29T17:56:49.070027+00:00",
+  "bundle": "forecast_bundle.json"
+}

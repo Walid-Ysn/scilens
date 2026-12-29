@@ -1,0 +1,78 @@
+{
+  "bundle_version": 1,
+  "created_at_utc": "2026-12-29T17:56:49.070027+00:00",
+  "model_name": "poisson_regressor",
+  "model_version": "6",
+  "run_id": "e69d6ed01c8a4517a7904965c838673f",
+  "model": {
+    "type": "poisson_regressor",
+    "scaler_mean": 2017.5,
+    "scaler_scale": 4.6097722286464435,
+    "coef": 1.1200632055945956,
+    "intercept": 12.33604843083125
+  },
+  "training": {
+    "query": "\"artificial intelligence\" OR \"machine learning\" OR \"deep learning\" OR \"retrieval-augmented generation\" OR \"large language models\" OR \"neural networks\" OR \"generative AI\" OR \"reinforcement learning\"",
+    "source": "OpenAlex",
+    "language_basis": "OpenAlex provider metadata; not independently text-verified",
+    "year_min": 2010,
+    "year_max": 2025,
+    "observations": 16,
+    "minimum_training_years": 10,
+    "horizon": 3,
+    "source_run_id": "e69d6ed01c8a4517a7904965c838673f"
+  },
+  "metrics": [
+    {
+      "model": "poisson_regressor",
+      "forecast_horizon": 1,
+      "test_predictions": 6,
+      "mae": 84613.07787109671,
+      "rmse": 122909.51514524111,
+      "poisson_deviance": 13092.55381631213,
+      "best_mae_for_horizon": true
+    },
+    {
+      "model": "poisson_regressor",
+      "forecast_horizon": 2,
+      "test_predictions": 5,
+      "mae": 113602.26752261003,
+      "rmse": 159966.36635947938,
+      "poisson_deviance": 21856.35870156805,
+      "best_mae_for_horizon": true
+    },
+    {
+      "model": "poisson_regressor",
+      "forecast_horizon": 3,
+      "test_predictions": 4,
+      "mae": 151077.8508147112,
+      "rmse": 192240.8582046344,
+      "poisson_deviance": 30848.85913070891,
+      "best_mae_for_horizon": true
+    }
+  ],
+  "quality_gate": {
+    "passed": true,
+    "selection_horizon": 1,
+    "candidate_model": "poisson_regressor",
+    "candidate_mae": 84613.07787109671,
+    "baseline_model": "last_value",
+    "baseline_mae": 205964.0,
+    "improvement_ratio": 0.5891851106450802,
+    "checks": {
+      "finite_metrics": true,
+      "enough_backtest_predictions": true,
+      "beats_baseline": true
+    },
+    "reasons": []
+  },
+  "provenance": {
+    "data_sha256": "762367dc4819993f667f37a1f34d86695b3c0b3d42d4b29ca896f9d22b6e3fc0",
+    "config_sha256": "85968c08cc7509a5b58a0df9f7a204f3023e5718ce5d93bcd36467f34ab37aac",
+    "git_commit": "9e3f309872f95352d1923de26a1b916e2254e380",
+    "python": "3.11.0",
+    "tracking_uri": "sqlite:///C:/Users/Lenovo/Downloads/scilens/data/mlflow/mlflow.db"
+  },
+  "warning": "Extrapolation indicative; no uncertainty interval; provider language metadata not text-verified.",
+  "registered_model_name": "scilens-annual-forecast"
+}

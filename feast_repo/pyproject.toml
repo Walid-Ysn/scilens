@@ -1,0 +1,18 @@
+[tool.poetry]
+name = "scilens-feast-repo"
+version = "0.1.0"
+description = "Feature store local SciLens avec Feast"
+authors = ["SciLens"]
+package-mode = false
+
+[tool.poetry.dependencies]
+python = ">=3.11,<4.0"
+feast = "0.69.0"
+pandas = ">=2.2,<3"
+
+[tool.poetry.group.dev.dependencies]
+pytest = "^8.4.1"
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"

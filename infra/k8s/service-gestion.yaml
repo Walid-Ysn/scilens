@@ -1,0 +1,74 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: service-gestion
+  namespace: scilens
+  labels:
+    app: service-gestion
+spec:
+  selector:
+    app: service-gestion
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: service-gestion
+  namespace: scilens
+  labels:
+    app: service-gestion
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: service-gestion
+  strategy:
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app: service-gestion
+    spec:
+      containers:
+        - name: gestion
+          image: scilens-backend:local
+          imagePullPolicy: IfNotPresent
+          command: ["uvicorn", "service_gestion.main:app", "--host", "0.0.0.0", "--port", "8000"]
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: scilens-config
+          env:
+            - name: SERVICE_NAME
+              value: service-gestion
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: scilens-secrets
+                  key: DATABASE_URL
+          readinessProbe:
+            httpGet:
+              path: /api/ready
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 8000
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
