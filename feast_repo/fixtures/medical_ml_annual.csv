@@ -1,0 +1,4 @@
+query,year,article_count,source,language_filter,language_basis,collected_at_utc
+machine learning in medicine,2023,102593,OpenAlex,en|fr,OpenAlex provider metadata; not independently text-verified,2026-12-26T09:37:08.542015+00:00
+machine learning in medicine,2024,135891,OpenAlex,en|fr,OpenAlex provider metadata; not independently text-verified,2026-12-26T09:37:08.542015+00:00
+machine learning in medicine,2025,178179,OpenAlex,en|fr,OpenAlex provider metadata; not independently text-verified,2026-12-26T09:37:08.542015+00:00

@@ -12,7 +12,7 @@ import pandas as pd
 import pytest
 
 REPO_DIR = Path(__file__).resolve().parent
-RAW_CSV = REPO_DIR.parent / "data" / "raw" / "medical_ml_annual.csv"
+RAW_CSV = REPO_DIR / "fixtures" / "medical_ml_annual.csv"
 QUERY_SLUG = "machine-learning-in-medicine"
 
 
