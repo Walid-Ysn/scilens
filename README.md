@@ -36,6 +36,10 @@ Ouvrez `http://localhost:3000`. Pour arrêter les conteneurs : `docker compose d
 
 Le backend suit une architecture microservices : plusieurs services FastAPI distincts, déployables/réplicables indépendamment, communiquent par HTTP sur le réseau Docker privé. Traefik sert de point d’entrée.
 
+![Architecture microservices de SciLens](assets/architecture-microservices-scilens.png)
+
+*Schéma du flux applicatif local : frontend, Traefik, services Auth, Gestion et Analyse, stockage et supervision.*
+
 | Service | Responsabilité |
 | --- | --- |
 | `service-gestion` | API publique, validation, journalisation PostgreSQL et orchestration (2 instances par défaut derrière Traefik) |
@@ -58,7 +62,7 @@ OpenAlex est préfiltré par langue, puis le service d’analyse vérifie locale
 
 Les résumés individuels et la synthèse multi-articles sont extractifs et s’appuient sur les résumés bibliographiques fournis par les sources, pas sur les PDF. La tendance applique une régression linéaire aux nombres annuels de résultats et prolonge mécaniquement ce signal sur trois ans; c’est une estimation descriptive locale, non une prédiction validée ni un modèle entraîné. Elle dépend fortement de la requête, de la source, de la période et de l’échantillon.
 
-Le bouton « Prédiction » de l’interface appelle `POST /api/forecast`. L’endpoint charge le bundle ML figé (`backend/models/forecast_bundle.json`, chemin réglable par `FORECAST_BUNDLE_PATH`). Si la requête affichée correspond à la requête d’entraînement du bundle, il utilise directement le modèle figé. Pour toute autre requête, il récupère les comptages annuels OpenAlex de cette requête sur la même période, ajuste le même type de modèle, puis renvoie le nombre annuel de publications prédit. Sans bundle, il répond 503 ; si OpenAlex est indisponible, il répond 502 avec un message explicite.
+Le bouton « Prédiction » de l’interface appelle `POST /api/outlook` (relayé par la gestion). Il envoie les articles affichés et le service d’analyse renvoie une synthèse des orientations de recherche qui ressortent des thèmes les plus fréquents dans les titres et résumés récents, avec les articles d’appui. C’est une lecture exploratoire, pas une prédiction certaine. L’axe quantitatif MLOps reste disponible via `POST /api/forecast` : il charge le bundle ML figé (`backend/models/forecast_bundle.json`, chemin réglable par `FORECAST_BUNDLE_PATH`), utilise le modèle figé pour la requête d’entraînement ou ajuste le même modèle sur les comptages annuels OpenAlex pour une autre requête. Sans bundle, il répond 503 ; si OpenAlex est indisponible, il répond 502 avec un message explicite.
 
 ## Vérification
 

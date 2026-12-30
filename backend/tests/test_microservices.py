@@ -126,6 +126,64 @@ def test_language_detection_accepts_french_and_english_but_rejects_other_languag
     assert analyse.detect_article_language("AI", "ML in health.") is None
 
 
+def test_research_outlook_returns_future_directions_instead_of_counts() -> None:
+    articles = [
+        {
+            "title": "Agentic retrieval augmented generation for scientific assistants",
+            "abstract": "Agentic retrieval and tool use improve multi-step reasoning. Evaluation benchmarks remain necessary for reliable agents.",
+            "year": 2025, "url": "https://example.org/agentic-rag",
+        },
+        {
+            "title": "Evaluating retrieval augmented generation in medicine",
+            "abstract": "Evaluation protocols and benchmarks assess retrieval and generation quality for clinical question answering.",
+            "year": 2024, "url": "https://example.org/evaluation-rag",
+        },
+        {
+            "title": "Graph retrieval augmented generation with knowledge graphs",
+            "abstract": "Graph retrieval and knowledge graph grounding improve factuality and multi-hop reasoning in retrieval augmented generation.",
+            "year": 2025, "url": "https://example.org/graph-rag",
+        },
+        {
+            "title": "Benchmarks for retrieval augmented generation",
+            "abstract": "Benchmarks and evaluation methods compare retrieval quality and generation grounding across scientific tasks.",
+            "year": 2023, "url": "https://example.org/benchmarks-rag",
+        },
+    ]
+
+    async def scenario():
+        original_auth = gestion.settings.auth_required
+        gestion.settings.auth_required = False
+        gestion.settings.analysis_service_url = "http://analysis"
+        gestion.db_pool = None
+        gestion.http_client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=analyse.app),
+            base_url="http://analysis",
+        )
+        try:
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=gestion.app),
+                base_url="http://gestion",
+            ) as client:
+                return await client.post(
+                    "/api/outlook",
+                    json={"query": "RAG", "articles": articles},
+                )
+        finally:
+            gestion.settings.auth_required = original_auth
+            await gestion.http_client.aclose()
+
+    response = asyncio.run(scenario())
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["query"] == "RAG"
+    assert "s’orienter" in payload["summary"] and "RAG" in payload["summary"]
+    assert len(payload["directions"]) >= 2
+    assert all(direction["evidence"] for direction in payload["directions"])
+    assert all("predicted_count" not in direction for direction in payload["directions"])
+    assert "forecast" not in payload
+    assert payload["warning"]
+
+
 def test_forecast_endpoint_uses_frozen_bundle_for_displayed_query(tmp_path, monkeypatch) -> None:
     import json
     import urllib.parse

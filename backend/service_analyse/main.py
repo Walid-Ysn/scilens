@@ -623,6 +623,187 @@ def _forecast(body: ForecastRequest) -> dict:
     }
 
 
+class OutlookRequest(BaseModel):
+    query: str = Field(min_length=2, max_length=240)
+    articles: list[dict] = Field(default_factory=list, max_length=50)
+
+
+_OUTLOOK_GENERIC_TERMS = {
+    "study", "studies", "paper", "papers", "research", "result", "results", "method", "methods",
+    "approach", "approaches", "model", "models", "system", "systems", "framework", "frameworks",
+    "propose", "proposed", "present", "presents", "show", "shows", "based", "using", "used",
+    "use", "new", "novel", "work", "works", "article", "articles", "review", "analysis",
+    "experimental", "experiments", "data", "performance", "future", "direction", "directions",
+    "challenge", "challenges", "opportunity", "opportunities", "potential", "toward", "towards",
+    "also", "however", "can", "may", "one", "two", "three", "first", "second", "et", "al",
+    "improve", "improves", "improved", "improving", "remain", "remains", "necessary", "reliable",
+    "assess", "assesses", "compare", "compares", "compared", "across", "enable", "enables", "support",
+    "supports", "require", "requires", "required", "make", "makes", "better", "best", "existing",
+    "recent", "various", "multiple", "different", "high", "low", "large", "small",
+}
+
+
+def _outlook_terms(text: str) -> set[str]:
+    terms: set[str] = set()
+    for token in re.findall(r"[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ0-9-]{2,}", text or ""):
+        term = token.lower().strip("-")
+        if (
+            len(term) >= 3
+            and not term.isdigit()
+            and term not in STOPWORDS
+            and term not in _OUTLOOK_GENERIC_TERMS
+        ):
+            terms.add(term)
+    return terms
+
+
+def _join_french(items: list[str]) -> str:
+    if not items:
+        return ""
+    if len(items) == 1:
+        return items[0]
+    return ", ".join(items[:-1]) + " et " + items[-1]
+
+
+def _research_outlook(query: str, articles: list[dict]) -> dict:
+    if not articles:
+        year_end = datetime.now(timezone.utc).year
+        articles = search_openalex(query, year_end - 4, year_end, limit=12)
+    query_terms = _outlook_terms(query)
+    usable: list[dict] = []
+    for article in articles:
+        title = clean_markup(str(article.get("title") or ""))
+        abstract = clean_markup(str(article.get("abstract") or ""))
+        if not title and not abstract:
+            continue
+        terms = _outlook_terms(f"{title} {abstract}") - query_terms
+        if not terms:
+            continue
+        year = article.get("year") if isinstance(article.get("year"), int) else None
+        usable.append({
+            "title": title or clean_markup(abstract)[:120] or "Article sans titre",
+            "year": year,
+            "url": article.get("url") or article.get("doi") or "",
+            "cited_by_count": article.get("cited_by_count") if isinstance(article.get("cited_by_count"), int) else 0,
+            "terms": terms,
+            "title_terms": _outlook_terms(title),
+        })
+    if not usable:
+        raise HTTPException(status_code=422, detail="Aucun article ne contient assez de texte pour dégager des orientations de recherche.")
+
+    years = [item["year"] for item in usable if item["year"] is not None]
+    max_year = max(years) if years else None
+    min_year = min(years) if years else None
+    recent_from = max_year - 2 if max_year is not None else None
+    for item in usable:
+        item["recent"] = bool(recent_from is not None and item["year"] is not None and item["year"] >= recent_from)
+
+    stats: dict[str, dict] = defaultdict(lambda: {"score": 0.0, "docs": set()})
+    for index, item in enumerate(usable):
+        recency = 1.6 if item["recent"] else 1.0
+        for term in item["terms"]:
+            stats[term]["score"] += (2.0 if term in item["title_terms"] else 1.0) * recency
+            stats[term]["docs"].add(index)
+    ranked_terms = sorted(stats, key=lambda term: (-stats[term]["score"], -len(stats[term]["docs"]), term))
+    candidates = [term for term in ranked_terms if len(stats[term]["docs"]) >= 2] or ranked_terms
+    candidates = candidates[:12]
+
+    clusters: list[tuple[list[str], set[int]]] = []
+    used: set[str] = set()
+    for seed in candidates:
+        if len(clusters) >= 4:
+            break
+        if seed in used:
+            continue
+        members = [seed]
+        cluster_docs = set(stats[seed]["docs"])
+        for other in candidates:
+            if other == seed or other in used:
+                continue
+            other_docs = stats[other]["docs"]
+            overlap = len(cluster_docs & other_docs)
+            smaller = min(len(cluster_docs), len(other_docs))
+            if overlap >= 1 and smaller and overlap / smaller >= 0.5:
+                members.append(other)
+                cluster_docs |= other_docs
+                if len(members) >= 3:
+                    break
+        members.sort(key=lambda term: (-stats[term]["score"], term))
+        used.update(members)
+        clusters.append((members, cluster_docs))
+
+    directions = []
+    for members, docs in clusters:
+        ordered_docs = sorted(
+            docs,
+            key=lambda i: (
+                not usable[i]["recent"],
+                -(usable[i]["year"] or 0),
+                -usable[i]["cited_by_count"],
+                i,
+            ),
+        )
+        evidence = [
+            {"title": usable[i]["title"], "year": usable[i]["year"], "url": usable[i]["url"]}
+            for i in ordered_docs[:2]
+        ]
+        phrase = _join_french(members)
+        recent_count = sum(1 for i in docs if usable[i]["recent"])
+        description = f"Cet axe apparaît dans {len(docs)} article(s) de l’échantillon"
+        if recent_from is not None:
+            description += f", dont {recent_count} publié(s) sur la période récente ({recent_from}–{max_year})."
+        else:
+            description += "."
+        directions.append({
+            "title": phrase[0].upper() + phrase[1:],
+            "keywords": phrase,
+            "description": description,
+            "evidence": evidence,
+        })
+
+    period = f"{min_year}–{max_year}" if min_year is not None and max_year is not None else "période non renseignée"
+    labels = [direction["keywords"] for direction in directions[:3]]
+    recent_note = f", avec une priorité donnée aux publications récentes ({recent_from}–{max_year})" if recent_from is not None else ""
+    summary = (
+        f"D’après les {len(usable)} articles analysés ({period}), la recherche sur « {query} » "
+        f"semble s’orienter vers {_join_french(labels)}{recent_note}. "
+        "Ces orientations correspondent aux thèmes les plus fréquents dans les titres et résumés de cet échantillon."
+    )
+    return {
+        "request_id": str(uuid.uuid4()),
+        "query": query,
+        "basis": (
+            f"Analyse thématique de {len(usable)} article(s) ({period}). "
+            "Les axes sont déduits des termes qui reviennent le plus dans les titres et résumés des articles récents de cet échantillon."
+        ),
+        "summary": summary,
+        "directions": directions,
+        "recent_articles": sum(1 for item in usable if item["recent"]),
+        "warning": (
+            "Synthèse exploratoire fondée sur un échantillon d’articles. "
+            "Elle indique des orientations de recherche, pas une prédiction certaine."
+        ),
+    }
+
+
+@app.post("/api/outlook")
+def outlook(body: OutlookRequest) -> dict:
+    query = body.query.strip()
+    if len(query) < 2:
+        raise HTTPException(status_code=422, detail="Saisissez au moins deux caractères.")
+    with trace_span("research_outlook", SpanType.CHAIN) as span:
+        span.set_inputs({
+            "query": query,
+            "articles": [
+                {"id": article.get("id"), "doi": article.get("doi"), "title": article.get("title"), "year": article.get("year")}
+                for article in body.articles
+            ],
+        })
+        payload = _research_outlook(query, body.articles)
+        span.set_outputs(payload)
+        return payload
+
+
 TREND_PROMPT_NAME = "research-trend-summary"
 TREND_PROMPT_VERSION = 1
 _TREND_PROMPT_ENV = {

@@ -30,18 +30,16 @@ export type SummaryResponse = {
   references: Array<{ index?: number; title?: string; url?: string; doi?: string }>;
 };
 
-export type ForecastResponse = {
+export type OutlookResponse = {
   query: string;
-  model: string;
   basis: string;
-  training: {
-    query: string;
-    source: string | null;
-    year_min: number | null;
-    year_max: number | null;
-    observations: number | null;
-    horizon: number;
-  };
-  forecast: Array<{ year: number; predicted_count: number }>;
+  summary: string;
+  recent_articles: number;
+  directions: Array<{
+    title: string;
+    keywords: string;
+    description: string;
+    evidence: Array<{ title: string; year: number | null; url: string }>;
+  }>;
   warning: string;
 };

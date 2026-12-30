@@ -174,6 +174,20 @@ async def summarize(body: SummaryRequest, authorization: str | None = Header(def
     return await call_analysis("/api/summarize", method="POST", json_body=body.model_dump())
 
 
+class OutlookRequest(BaseModel):
+    query: str = Field(min_length=2, max_length=240)
+    articles: list[dict] = Field(default_factory=list, max_length=50)
+
+
+@app.post("/api/outlook")
+async def outlook(body: OutlookRequest, authorization: str | None = Header(default=None)) -> dict:
+    await require_auth(authorization)
+    query = body.query.strip()
+    if len(query) < 2:
+        raise HTTPException(status_code=422, detail="Saisissez au moins deux caractères.")
+    return await call_analysis("/api/outlook", method="POST", json_body={"query": query, "articles": body.articles})
+
+
 class ForecastRequest(BaseModel):
     query: str = Field(min_length=2, max_length=240)
 
