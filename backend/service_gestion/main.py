@@ -166,6 +166,7 @@ class SummaryRequest(BaseModel):
     articles: list[dict] = Field(min_length=1, max_length=50)
     mode: Literal["individual", "synthesis", "trends"] = "individual"
     query: str | None = Field(default=None, max_length=240)
+    lang: Literal["en", "fr"] = "en"
 
 
 @app.post("/api/summarize")
@@ -177,6 +178,7 @@ async def summarize(body: SummaryRequest, authorization: str | None = Header(def
 class OutlookRequest(BaseModel):
     query: str = Field(min_length=2, max_length=240)
     articles: list[dict] = Field(default_factory=list, max_length=50)
+    lang: Literal["en", "fr"] = "en"
 
 
 @app.post("/api/outlook")
@@ -185,7 +187,19 @@ async def outlook(body: OutlookRequest, authorization: str | None = Header(defau
     query = body.query.strip()
     if len(query) < 2:
         raise HTTPException(status_code=422, detail="Saisissez au moins deux caractères.")
-    return await call_analysis("/api/outlook", method="POST", json_body={"query": query, "articles": body.articles})
+    return await call_analysis("/api/outlook", method="POST", json_body={"query": query, "articles": body.articles, "lang": body.lang})
+
+
+class TranslateRequest(BaseModel):
+    texts: list[str] = Field(min_length=1, max_length=100)
+    source: Literal["en", "fr"] = "en"
+    target: Literal["fr", "en"] = "fr"
+
+
+@app.post("/api/translate")
+async def translate(body: TranslateRequest, authorization: str | None = Header(default=None)) -> dict:
+    await require_auth(authorization)
+    return await call_analysis("/api/translate", method="POST", json_body=body.model_dump())
 
 
 class ForecastRequest(BaseModel):

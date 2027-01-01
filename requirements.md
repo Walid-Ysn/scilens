@@ -4,13 +4,14 @@
 
 - Recherche par mots-clés/sujet avec sélection du domaine, de la source autorisée (OpenAlex ou Crossref), des années min/max et d’une limite de 5, 10, 20 ou 50 résultats. Une plage d’années inversée doit produire une erreur claire.
 - Le tri permet de classer par pertinence, date ou citations. Les cartes affichent les métadonnées disponibles, le lien/DOI, la source, l’accès ouvert et la langue retenue.
-- N’accepter que les notices dont le titre et le résumé bibliographique attestent un texte français ou anglais par classification locale. La métadonnée du fournisseur seule n’est pas une preuve suffisante. Écarter les textes trop courts ou de confiance insuffisante; expliquer que les résultats peuvent donc être moins nombreux que la limite.
+- N’accepter que les notices dont le titre et le résumé bibliographique attestent un texte anglais par classification locale. La métadonnée du fournisseur seule n’est pas une preuve suffisante. Écarter les textes trop courts, français ou de confiance insuffisante; expliquer que les résultats peuvent donc être moins nombreux que la limite.
+- Proposer une traduction en français à la demande (`POST /api/translate`, relayé par la gestion) pour les titres, résumés et analyses. Ne jamais mélanger deux langues dans une même réponse : les analyses sont produites en anglais, puis traduites entièrement en français quand la langue française est demandée.
 
 ## Résumés et tendances
 
 - Résumer individuellement chaque notice à partir de son résumé bibliographique disponible.
 - Synthétiser les articles sélectionnés, ou tous les résultats si aucune sélection n’est faite, et afficher les références utilisées.
-- Estimer une tendance descriptive à partir des années et thèmes trouvés et présenter explicitement les limites : l’extrapolation linéaire locale n’est pas une prédiction validée.
+- Estimer une tendance descriptive à partir des années et thèmes trouvés et présenter explicitement les limites : l’extrapolation linéaire locale n’est pas une prédiction validée. Afficher les comptages observés par année, le sens de la pente, les thèmes récurrents et la projection année par année, dans une seule langue et sans liste brute.
 - Ne pas prétendre avoir lu le texte intégral lorsque seuls les résumés bibliographiques sont disponibles.
 
 ## Historique et authentification

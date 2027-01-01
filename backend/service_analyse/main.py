@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import html
 import json
 import logging
 import os
@@ -25,7 +26,7 @@ from mlflow.entities import SpanType
 from langdetect import DetectorFactory, LangDetectException, detect_langs
 from prometheus_client import Counter as PrometheusCounter, Histogram
 from prometheus_fastapi_instrumentator import Instrumentator
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DetectorFactory.seed = 0
@@ -39,6 +40,8 @@ class Settings(BaseSettings):
     forecast_bundle_path: Path = Path(__file__).resolve().parents[1] / "models" / "forecast_bundle.json"
     forecast_prediction_db: Path = Path(__file__).resolve().parents[2] / "data" / "predictions" / "forecast.db"
     openalex_api_key: str | None = None
+    translation_api_url: str = "https://api.mymemory.translated.net/get"
+    translation_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
     mlflow_tracking_uri: str = "http://localhost:5000"
     mlflow_experiment_name: str = "scilens-annual-forecast"
 
@@ -134,6 +137,145 @@ def fetch_json(url: str, attempts: int = 1) -> dict:
             raise HTTPException(status_code=502, detail="La source est momentanément indisponible. Réessayez dans quelques instants.") from exc
 
 
+_TRANSLATION_CACHE: dict[tuple[str, str], str] = {}
+_TRANSLATION_CACHE_LOCK = threading.Lock()
+_TRANSLATION_CHUNK_LIMIT = 450
+
+
+def _split_translation_chunks(text: str, limit: int = _TRANSLATION_CHUNK_LIMIT) -> list[str]:
+    """Découper un texte en morceaux acceptés par l’API de traduction."""
+    normalized = re.sub(r"\s+", " ", text or "").strip()
+    if not normalized:
+        return []
+    sentences = [part.strip() for part in re.split(r"(?<=[.!?;:])\s+", normalized) if part.strip()]
+    chunks: list[str] = []
+    current = ""
+    for sentence in sentences:
+        if len(sentence) > limit:
+            for word in sentence.split():
+                candidate = f"{current} {word}".strip()
+                if current and len(candidate) > limit:
+                    chunks.append(current)
+                    current = word
+                else:
+                    current = candidate
+            continue
+        candidate = f"{current} {sentence}".strip()
+        if current and len(candidate) > limit:
+            chunks.append(current)
+            current = sentence
+        else:
+            current = candidate
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+_GOOGLE_TRANSLATE_URL = "https://translate.googleapis.com/translate_a/single"
+
+
+def _mymemory_translate(chunk: str, source: str, target: str) -> str:
+    params = urllib.parse.urlencode({"q": chunk, "langpair": f"{source}|{target}"})
+    request = urllib.request.Request(
+        f"{settings.translation_api_url}?{params}",
+        headers={"User-Agent": "SciLensMVP/0.1 (educational literature search)"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=settings.translation_timeout_seconds) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+        logger.warning("Traduction MyMemory indisponible : %s: %s", type(exc).__name__, exc)
+        return ""
+    if not isinstance(payload, dict) or str(payload.get("responseStatus", "")).split(".")[0] != "200":
+        logger.warning(
+            "Traduction MyMemory refusée : %s",
+            payload if not isinstance(payload, dict) else payload.get("responseDetails"),
+        )
+        return ""
+    return html.unescape(str((payload.get("responseData") or {}).get("translatedText") or ""))
+
+
+def _google_translate(chunk: str, source: str, target: str) -> str:
+    params = urllib.parse.urlencode({"client": "gtx", "sl": source, "tl": target, "dt": "t", "q": chunk})
+    request = urllib.request.Request(
+        f"{_GOOGLE_TRANSLATE_URL}?{params}",
+        headers={"User-Agent": "SciLensMVP/0.1 (educational literature search)"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=settings.translation_timeout_seconds) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+        logger.warning("Traduction Google indisponible : %s: %s", type(exc).__name__, exc)
+        return ""
+    try:
+        segments = payload[0]
+        return "".join(
+            segment[0]
+            for segment in segments
+            if isinstance(segment, list) and segment and isinstance(segment[0], str)
+        )
+    except (TypeError, IndexError, KeyError):
+        logger.warning("Réponse de traduction Google inattendue.")
+        return ""
+
+
+def _translate_chunk(chunk: str, source: str, target: str) -> str:
+    cache_key = (f"{source}|{target}", chunk)
+    with _TRANSLATION_CACHE_LOCK:
+        cached = _TRANSLATION_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    translated = _mymemory_translate(chunk, source, target) or _google_translate(chunk, source, target)
+    translated = re.sub(r"\s+", " ", translated).strip()
+    if not translated:
+        raise HTTPException(
+            status_code=502,
+            detail="Le service de traduction est momentanément indisponible. Réessayez dans quelques instants.",
+        )
+    with _TRANSLATION_CACHE_LOCK:
+        _TRANSLATION_CACHE[cache_key] = translated
+    return translated
+
+
+def translate_text(text: str, source: str = "en", target: str = "fr") -> str:
+    """Traduire un texte source en conservant l’ordre des phrases."""
+    if not text or not text.strip() or source == target:
+        return text
+    chunks = _split_translation_chunks(text)
+    if not chunks:
+        return text
+    translated = [_translate_chunk(chunk, source, target) for chunk in chunks]
+    return " ".join(part for part in translated if part).strip()
+
+
+class TranslateRequest(BaseModel):
+    texts: list[str] = Field(min_length=1, max_length=100)
+    source: Literal["en", "fr"] = "en"
+    target: Literal["fr", "en"] = "fr"
+
+    @field_validator("texts")
+    @classmethod
+    def _limit_text_length(cls, texts: list[str]) -> list[str]:
+        if any(len(text) > 8000 for text in texts):
+            raise ValueError("Chaque texte doit contenir au plus 8000 caractères.")
+        return texts
+
+
+@app.post("/api/translate")
+def translate(body: TranslateRequest) -> dict:
+    with trace_span("translate", SpanType.CHAIN) as span:
+        span.set_inputs({"source": body.source, "target": body.target, "count": len(body.texts)})
+        if body.source == body.target:
+            translated = list(body.texts)
+        else:
+            translated = [
+                translate_text(text, source=body.source, target=body.target)
+                for text in body.texts
+            ]
+        span.set_outputs({"count": len(translated)})
+        return {"source": body.source, "target": body.target, "texts": translated}
+
+
 def detect_article_language(title: str, abstract: str) -> str | None:
     """Classify the article text locally; provider language metadata can be wrong or missing."""
     text = clean_markup(f"{title or ''}. {abstract or ''}")
@@ -177,7 +319,7 @@ def search_openalex(
         filters.append(f"publication_year:{int(year)}")
     elif year_min is not None and year_max is not None:
         filters.append(f"from_publication_date:{int(year_min)}-01-01,to_publication_date:{int(year_max)}-12-31")
-    filters.append("language:en|fr")
+    filters.append("language:en")
     if open_access_only:
         filters.append("is_oa:true")
     params = urllib.parse.urlencode({
@@ -304,7 +446,7 @@ def search(
                 retrieval.set_inputs({"query": search_query, "year_min": year_min, "year_max": year_max})
                 results = search_crossref(search_query, year_min, year_max)
                 retrieval.set_outputs({"total": len(results), "documents": _compact_documents(results)})
-        results = [r for r in results if r.get("language") in {"en", "fr"} and (r.get("year") is None or year_min <= int(r["year"]) <= year_max)]
+        results = [r for r in results if r.get("language") == "en" and (r.get("year") is None or year_min <= int(r["year"]) <= year_max)]
         seen = set()
         unique = []
         for result in results:
@@ -626,6 +768,7 @@ def _forecast(body: ForecastRequest) -> dict:
 class OutlookRequest(BaseModel):
     query: str = Field(min_length=2, max_length=240)
     articles: list[dict] = Field(default_factory=list, max_length=50)
+    lang: Literal["en", "fr"] = "en"
 
 
 _OUTLOOK_GENERIC_TERMS = {
@@ -657,18 +800,55 @@ def _outlook_terms(text: str) -> set[str]:
     return terms
 
 
-def _join_french(items: list[str]) -> str:
+def _join_english(items: list[str]) -> str:
     if not items:
         return ""
     if len(items) == 1:
         return items[0]
-    return ", ".join(items[:-1]) + " et " + items[-1]
+    return ", ".join(items[:-1]) + " and " + items[-1]
 
 
-def _research_outlook(query: str, articles: list[dict]) -> dict:
+def _translate_outlook_payload(payload: dict) -> dict:
+    directions = payload["directions"]
+    texts = [payload["basis"], payload["summary"], payload["warning"]]
+    for direction in directions:
+        texts.extend([direction["title"], direction["keywords"], direction["description"]])
+        texts.extend(evidence["title"] for evidence in direction["evidence"])
+    translated = [translate_text(text, source="en", target="fr") for text in texts]
+    iterator = iter(translated)
+    basis = next(iterator)
+    summary = next(iterator)
+    warning = next(iterator)
+    new_directions = []
+    for direction in directions:
+        title = next(iterator)
+        keywords = next(iterator)
+        description = next(iterator)
+        evidence = [{**item, "title": next(iterator)} for item in direction["evidence"]]
+        new_directions.append({
+            **direction,
+            "title": title[:1].upper() + title[1:] if title else title,
+            "keywords": keywords,
+            "description": description,
+            "evidence": evidence,
+        })
+    return {
+        **payload,
+        "lang": "fr",
+        "basis": basis,
+        "summary": summary,
+        "warning": warning,
+        "directions": new_directions,
+    }
+
+
+def _research_outlook(query: str, articles: list[dict], lang: str = "en") -> dict:
     if not articles:
         year_end = datetime.now(timezone.utc).year
-        articles = search_openalex(query, year_end - 4, year_end, limit=12)
+        articles = [
+            article for article in search_openalex(query, year_end - 4, year_end, limit=12)
+            if article.get("language") == "en"
+        ]
     query_terms = _outlook_terms(query)
     usable: list[dict] = []
     for article in articles:
@@ -681,7 +861,7 @@ def _research_outlook(query: str, articles: list[dict]) -> dict:
             continue
         year = article.get("year") if isinstance(article.get("year"), int) else None
         usable.append({
-            "title": title or clean_markup(abstract)[:120] or "Article sans titre",
+            "title": title or clean_markup(abstract)[:120] or "Untitled article",
             "year": year,
             "url": article.get("url") or article.get("doi") or "",
             "cited_by_count": article.get("cited_by_count") if isinstance(article.get("cited_by_count"), int) else 0,
@@ -747,11 +927,11 @@ def _research_outlook(query: str, articles: list[dict]) -> dict:
             {"title": usable[i]["title"], "year": usable[i]["year"], "url": usable[i]["url"]}
             for i in ordered_docs[:2]
         ]
-        phrase = _join_french(members)
+        phrase = _join_english(members)
         recent_count = sum(1 for i in docs if usable[i]["recent"])
-        description = f"Cet axe apparaît dans {len(docs)} article(s) de l’échantillon"
+        description = f"This axis appears in {len(docs)} article(s) in the sample"
         if recent_from is not None:
-            description += f", dont {recent_count} publié(s) sur la période récente ({recent_from}–{max_year})."
+            description += f", including {recent_count} published in the recent period ({recent_from}–{max_year})."
         else:
             description += "."
         directions.append({
@@ -761,29 +941,31 @@ def _research_outlook(query: str, articles: list[dict]) -> dict:
             "evidence": evidence,
         })
 
-    period = f"{min_year}–{max_year}" if min_year is not None and max_year is not None else "période non renseignée"
+    period = f"{min_year}–{max_year}" if min_year is not None and max_year is not None else "period not reported"
     labels = [direction["keywords"] for direction in directions[:3]]
-    recent_note = f", avec une priorité donnée aux publications récentes ({recent_from}–{max_year})" if recent_from is not None else ""
+    recent_note = f", with priority given to recent publications ({recent_from}–{max_year})" if recent_from is not None else ""
     summary = (
-        f"D’après les {len(usable)} articles analysés ({period}), la recherche sur « {query} » "
-        f"semble s’orienter vers {_join_french(labels)}{recent_note}. "
-        "Ces orientations correspondent aux thèmes les plus fréquents dans les titres et résumés de cet échantillon."
+        f"Based on the {len(usable)} articles analysed ({period}), research on \"{query}\" "
+        f"appears to move toward {_join_english(labels)}{recent_note}. "
+        "These directions reflect the most frequent themes in the titles and abstracts of this sample."
     )
-    return {
+    payload = {
         "request_id": str(uuid.uuid4()),
         "query": query,
+        "lang": "en",
         "basis": (
-            f"Analyse thématique de {len(usable)} article(s) ({period}). "
-            "Les axes sont déduits des termes qui reviennent le plus dans les titres et résumés des articles récents de cet échantillon."
+            f"Thematic analysis of {len(usable)} article(s) ({period}). "
+            "Axes are derived from the terms that recur most in the titles and abstracts of the recent articles in this sample."
         ),
         "summary": summary,
         "directions": directions,
         "recent_articles": sum(1 for item in usable if item["recent"]),
         "warning": (
-            "Synthèse exploratoire fondée sur un échantillon d’articles. "
-            "Elle indique des orientations de recherche, pas une prédiction certaine."
+            "Exploratory synthesis based on a sample of articles. "
+            "It indicates research directions, not a certain prediction."
         ),
     }
+    return _translate_outlook_payload(payload) if lang == "fr" else payload
 
 
 @app.post("/api/outlook")
@@ -799,7 +981,7 @@ def outlook(body: OutlookRequest) -> dict:
                 for article in body.articles
             ],
         })
-        payload = _research_outlook(query, body.articles)
+        payload = _research_outlook(query, body.articles, body.lang)
         span.set_outputs(payload)
         return payload
 
@@ -817,6 +999,7 @@ class SummaryRequest(BaseModel):
     articles: list[dict] = Field(min_length=1, max_length=50)
     mode: Literal["individual", "synthesis", "trends"] = "individual"
     query: str | None = Field(default=None, max_length=240)
+    lang: Literal["en", "fr"] = "en"
 
 
 def words(text: str) -> list[str]:
@@ -895,6 +1078,26 @@ def load_trend_prompt_messages(query: str, articles: list[dict]) -> list[dict] |
                     os.environ[key] = value
 
 
+def _translate_summary_payload(payload: dict) -> dict:
+    references = payload.get("references") or []
+    texts = [payload["basis"], payload["text"]] + [str(ref.get("title") or "") for ref in references]
+    translated = [
+        translate_text(text, source="en", target="fr") if text else text
+        for text in texts
+    ]
+    translated_references = [
+        {**ref, "title": translated[index + 2]}
+        for index, ref in enumerate(references)
+    ]
+    return {
+        **payload,
+        "lang": "fr",
+        "basis": translated[0],
+        "text": translated[1],
+        "references": translated_references,
+    }
+
+
 def _summarize(body: SummaryRequest) -> dict:
     articles = body.articles
     if body.mode == "individual":
@@ -903,10 +1106,14 @@ def _summarize(body: SummaryRequest) -> dict:
         sentences = rank_sentences(abstract, article.get("title", ""), 4)
         if not sentences:
             raise HTTPException(status_code=422, detail="Aucun résumé bibliographique exploitable n’est disponible pour cet article.")
-        return {
-            "mode": "extractif", "basis": "Résumé bibliographique fourni par la source ; texte intégral non analysé.",
-            "text": " ".join(sentences), "references": [{"title": article.get("title"), "url": article.get("url"), "doi": article.get("doi")}],
+        payload = {
+            "mode": "extractif",
+            "lang": "en",
+            "basis": "Bibliographic abstract provided by the source; full text not analysed.",
+            "text": " ".join(sentences),
+            "references": [{"title": article.get("title"), "url": article.get("url"), "doi": article.get("doi")}],
         }
+        return _translate_summary_payload(payload) if body.lang == "fr" else payload
     if body.mode == "trends":
         yearly: dict[int, int] = defaultdict(int)
         term_years: dict[str, set[int]] = defaultdict(set)
@@ -922,21 +1129,33 @@ def _summarize(body: SummaryRequest) -> dict:
         mean_y = sum(yearly[x] for x in xs) / len(xs)
         denom = sum((x - mean_x) ** 2 for x in xs)
         slope = sum((x - mean_x) * (yearly[x] - mean_y) for x in xs) / denom if denom else 0.0
-        recent_terms = sorted(((len(years), term) for term, years in term_years.items() if len(years) >= 2), reverse=True)[:8]
-        direction = "à la hausse" if slope > 0.1 else "en baisse" if slope < -0.1 else "globalement stable"
-        forecast = [max(0, round(mean_y + slope * (year - mean_x), 1)) for year in range(xs[-1] + 1, xs[-1] + 4)]
-        details = ", ".join(term for _, term in recent_terms) or "pas de thème récurrent clairement détecté"
-        text = (f"Sur les {len(articles)} articles analysés, le volume annuel est {direction} "
-                f"(pente linéaire indicative : {slope:+.2f} article/an dans cet échantillon). "
-                f"Les termes récurrents observés sont : {details}. "
-                f"Prolongation mécanique du signal pour {xs[-1] + 1}–{xs[-1] + 3} : {forecast} publication(s) estimée(s) par an.")
+        recent_terms = sorted(
+            ((len(years), term) for term, years in term_years.items() if len(years) >= 2),
+            key=lambda item: (-item[0], item[1]),
+        )[:8]
+        observed = "; ".join(f"{year}: {yearly[year]}" for year in xs)
+        direction = "increasing" if slope > 0.1 else "decreasing" if slope < -0.1 else "stable"
+        projection = "; ".join(
+            f"{year}: about {max(0, round(mean_y + slope * (year - mean_x), 1)):g} publication(s) per year"
+            for year in range(xs[-1] + 1, xs[-1] + 4)
+        )
+        details = ", ".join(term for _, term in recent_terms) or "no clearly recurring theme detected"
+        text = (
+            f"Distribution by year for the {len(articles)} articles analysed in this sample: {observed}. "
+            f"The linear trend of this sample is {direction} ({slope:+.2f} article per year). "
+            f"Themes that recur in at least two different years: {details}. "
+            f"Indicative linear projection for {xs[-1] + 1}–{xs[-1] + 3} (not a validated prediction): {projection}."
+        )
         result = {
             "mode": "trends",
-            "basis": "Projection descriptive par régression linéaire sur les années présentes dans les résultats, sans valeur prédictive validée. Elle est sensible à la requête, à la source, à la limite et aux biais d’indexation.",
+            "lang": "en",
+            "basis": "Descriptive projection by linear regression on the years present in the results; no validated predictive value. It depends on the query, source, limit and indexing biases.",
             "text": text,
             "references": [],
         }
-        query = (body.query or "").strip() or str(articles[0].get("title") or "Recherche scientifique")
+        if body.lang == "fr":
+            result = _translate_summary_payload(result)
+        query = (body.query or "").strip() or str(articles[0].get("title") or "Scientific research")
         prompt_messages = load_trend_prompt_messages(query, articles)
         if prompt_messages is not None:
             result["prompt"] = {
@@ -955,7 +1174,11 @@ def _summarize(body: SummaryRequest) -> dict:
             references.append({"index": index, "title": article.get("title"), "url": article.get("url"), "doi": article.get("doi")})
     if not all_sentences:
         raise HTTPException(status_code=422, detail="Les articles sélectionnés ne contiennent pas de résumés exploitables.")
-    return {
-        "mode": "extractif", "basis": "Synthèse comparative de résumés bibliographiques ; ce MVP n’analyse pas les PDF et ne génère pas de conclusions au-delà des extraits.",
-        "text": " ".join(dict.fromkeys(sentence for sentence, _, _ in all_sentences)), "references": references,
+    payload = {
+        "mode": "extractif",
+        "lang": "en",
+        "basis": "Comparative synthesis of bibliographic abstracts; this MVP does not analyse PDFs and does not draw conclusions beyond the excerpts.",
+        "text": " ".join(dict.fromkeys(sentence for sentence, _, _ in all_sentences)),
+        "references": references,
     }
+    return _translate_summary_payload(payload) if body.lang == "fr" else payload

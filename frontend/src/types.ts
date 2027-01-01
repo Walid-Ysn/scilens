@@ -25,13 +25,21 @@ export type SearchResponse = {
 
 export type SummaryResponse = {
   mode: string;
+  lang?: "en" | "fr";
   basis: string;
   text: string;
   references: Array<{ index?: number; title?: string; url?: string; doi?: string }>;
 };
 
+export type TranslateResponse = {
+  source: "en" | "fr";
+  target: "en" | "fr";
+  texts: string[];
+};
+
 export type OutlookResponse = {
   query: string;
+  lang?: "en" | "fr";
   basis: string;
   summary: string;
   recent_articles: number;
