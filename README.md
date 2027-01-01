@@ -4,11 +4,13 @@ SciLens est un prototype de recherche bibliographique. Il interroge OpenAlex ou 
 
 ## Prérequis et démarrage
 
-- Docker Engine avec le plugin Docker Compose
+- Docker Desktop (macOS, Windows) ou Docker Engine avec le plugin Docker Compose (Linux)
 - Terraform 1.5 ou plus récent
 - Node.js 20+ et pnpm
 
-À la racine du dépôt, créez `.env` depuis `.env.example`, puis définissez au minimum `POSTGRES_PASSWORD` et `JWT_SECRET` (clé aléatoire d’au moins 32 caractères). En PowerShell :
+À la racine du dépôt, créez `.env` depuis `.env.example`, puis définissez au minimum `POSTGRES_PASSWORD` et `JWT_SECRET` (clé aléatoire d’au moins 32 caractères).
+
+### Windows (PowerShell)
 
 ```powershell
 Copy-Item .env.example .env
@@ -21,11 +23,37 @@ docker compose ps
 Invoke-RestMethod http://localhost:8080/api/health
 ```
 
+### macOS (Terminal zsh)
+
+Installez les prérequis une seule fois :
+
+```bash
+brew install --cask docker
+brew tap hashicorp/tap
+brew install hashicorp/tap/terraform node pnpm
+open -a Docker   # attendre que Docker Desktop soit démarré
+```
+
+Puis, à la racine du dépôt :
+
+```bash
+cp .env.example .env
+# Modifiez POSTGRES_PASSWORD dans .env, puis générez un secret JWT :
+openssl rand -hex 32   # coller le résultat dans JWT_SECRET
+terraform -chdir=infra/terraform init
+terraform -chdir=infra/terraform apply
+docker compose up --build -d
+docker compose ps
+curl http://localhost:8080/api/health
+```
+
+Sur macOS, ne définissez pas `DOCKER_HOST` : Docker Desktop utilise le socket par défaut (`unix:///var/run/docker.sock`). Si le port `5000` est déjà pris par le récepteur AirPlay de macOS, MLflow ne peut pas démarrer : désactivez « Récepteur AirPlay » dans Réglages Système → Général → AirDrop et Handoff, ou changez le port de MLflow dans `compose.yaml`.
+
 Le réseau Docker `scilens` et les volumes (PostgreSQL, Prometheus, Grafana) sont créés par Terraform; Compose les utilise comme ressources externes. Voir `infra/terraform/README.md`.
 
-Le fichier actif est `compose.yaml`. L’API est exposée via Traefik sur `http://localhost:8080`. Dans un autre terminal :
+Le fichier actif est `compose.yaml`. L’API est exposée via Traefik sur `http://localhost:8080`. Dans un autre terminal (Windows PowerShell, Terminal macOS ou Linux) :
 
-```powershell
+```bash
 pnpm install
 pnpm dev
 ```

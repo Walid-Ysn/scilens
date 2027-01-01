@@ -4,8 +4,8 @@ Terraform crée le réseau Docker `scilens` et les volumes persistants utilisés
 
 ## Prérequis
 
-- Terraform 1.5 ou plus récent.
-- Un démon Docker accessible.
+- Terraform 1.5 ou plus récent (`brew tap hashicorp/tap && brew install hashicorp/tap/terraform` sur macOS).
+- Un démon Docker accessible (Docker Desktop sur macOS ou Windows).
 
 Sous Windows (PowerShell), indiquez le point d'accès Docker :
 
@@ -13,17 +13,29 @@ Sous Windows (PowerShell), indiquez le point d'accès Docker :
 $env:DOCKER_HOST = "npipe:////./pipe/docker_engine"
 ```
 
-Sous Linux, le socket par défaut suffit.
+Sous macOS (Docker Desktop) et sous Linux, le socket par défaut suffit : ne définissez pas `DOCKER_HOST`.
 
 ## Utilisation
 
-À la racine du dépôt :
+À la racine du dépôt, sous Windows (PowerShell) :
 
 ```powershell
 terraform -chdir=infra/terraform init
 terraform -chdir=infra/terraform apply
 docker compose up --build -d
 ```
+
+Sous macOS (Terminal zsh) :
+
+```bash
+cp .env.example .env   # si ce n'est pas déjà fait : renseigner POSTGRES_PASSWORD et JWT_SECRET
+terraform -chdir=infra/terraform init
+terraform -chdir=infra/terraform apply
+docker compose up --build -d
+curl http://localhost:8080/api/health
+```
+
+Sans `DOCKER_HOST`, Terraform et Compose utilisent le socket de Docker Desktop. Les commandes de vérification, de migration et de destruction ci-dessous sont identiques sur macOS.
 
 Pour vérifier sans appliquer :
 
